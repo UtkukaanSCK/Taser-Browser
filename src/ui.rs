@@ -6,6 +6,8 @@ use crate::commands::{ReaderCmd, UiCommand};
 use crate::native::Proxy;
 use crate::overlay::OverlayCmd;
 use crate::settings::SettingsCmd;
+#[cfg(windows)]
+use crate::settings::WebRtc;
 use crate::tabs::TabId;
 use crate::win::WinId;
 use std::borrow::Cow;
@@ -95,9 +97,35 @@ pub fn is_ui_url(url: &str) -> bool {
 /// parameters changed nothing, so none are passed. Only the last
 /// `--enable-features` of a command line counts, so another feature to turn
 /// on goes into this list.
+///
+/// One setting adds a switch of its own to these: `webrtc_switch`.
 #[cfg(windows)]
 pub const BROWSER_ARGS: &str =
     "--disable-features=msWebOOUI,msPdfOOUI,SystemKeyboardLock --enable-features=ParallelDownloading";
+
+/// The switch for a choice of `WebRtc`; the standard one needs none. The
+/// text is always one of these two, never anything read from a file. Tried
+/// with runtime 159.0.4402.78: the first leaves a page only the public
+/// address, the second no address and no UDP outside a proxy, both also after
+/// the microphone was allowed and in a private window's profile. A value the
+/// runtime does not know acts like no switch at all.
+#[cfg(windows)]
+fn webrtc_switch(webrtc: WebRtc) -> Option<&'static str> {
+    match webrtc {
+        WebRtc::Standard => None,
+        WebRtc::HideLocal => Some("--webrtc-ip-handling-policy=default_public_interface_only"),
+        WebRtc::ProxyOnly => Some("--webrtc-ip-handling-policy=disable_non_proxied_udp"),
+    }
+}
+
+/// `BROWSER_ARGS` with the switch of the WebRTC setting.
+#[cfg(windows)]
+fn release_args(webrtc: WebRtc) -> String {
+    match webrtc_switch(webrtc) {
+        Some(switch) => format!("{BROWSER_ARGS} {switch}"),
+        None => BROWSER_ARGS.to_string(),
+    }
+}
 
 /// The WebView2 profile of the UI strip and the overlay. Content tabs use the
 /// default profile, the only one extensions are ever added to: an extension
@@ -330,18 +358,18 @@ fn ui_builder<'a>(
     builder
 }
 
-/// `BROWSER_ARGS`, and in a self-test build the arguments that map the test
+/// `release_args`, and in a self-test build the arguments that map the test
 /// hosts to servers of this process (`testhosts`). A run that cannot map
 /// them stops: it would reach live hosts.
 #[cfg(all(windows, not(feature = "selftest")))]
-fn browser_args() -> &'static str {
-    BROWSER_ARGS
+fn browser_args(webrtc: WebRtc) -> String {
+    release_args(webrtc)
 }
 
 #[cfg(all(windows, feature = "selftest"))]
-fn browser_args() -> String {
+fn browser_args(webrtc: WebRtc) -> String {
     match crate::testhosts::browser_args() {
-        Ok(hosts) => format!("{BROWSER_ARGS} {hosts}"),
+        Ok(hosts) => format!("{} {hosts}", release_args(webrtc)),
         Err(e) => {
             log!("{e}");
             crate::selftest::test_hosts_failed(&e);
@@ -360,13 +388,22 @@ fn edit_menu(view: &WebView, boxes: crate::native::Boxes) {
     }
 }
 
-/// The strip of window `win`. With no `environment` (the first window's)
-/// this creates the one every webview of the program shares; a later
-/// window's strip is made in that one.
+/// Where a strip gets the WebView2 environment, the one every webview of the
+/// program shares.
+#[cfg(windows)]
+#[derive(Clone, Copy)]
+pub enum Environment<'a> {
+    /// The first window's strip makes it, with this choice in its arguments.
+    New(WebRtc),
+    /// A later window's strip is made in the one there is.
+    Shared(&'a webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment),
+}
+
+/// The strip of window `win`.
 pub fn build(
     window: &Window,
     context: &mut WebContext,
-    #[cfg(windows)] environment: Option<&webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment>,
+    #[cfg(windows)] environment: Environment,
     proxy: &Proxy,
     win: WinId,
     bounds: Rect,
@@ -377,11 +414,13 @@ pub fn build(
     let builder = {
         use wry::WebViewBuilderExtWindows;
         match environment {
-            Some(environment) => builder.with_environment(environment.clone()),
+            Environment::Shared(environment) => builder.with_environment(environment.clone()),
             // This builder creates the environment (content tabs reuse it), so
             // its arguments are the ones every webview runs with. Extensions are
             // an environment option too; only the content profile gets any.
-            None => builder.with_additional_browser_args(browser_args()).with_browser_extensions_enabled(true),
+            Environment::New(webrtc) => {
+                builder.with_additional_browser_args(browser_args(webrtc)).with_browser_extensions_enabled(true)
+            }
         }
     };
     let view = builder.build_as_child(window)?;
@@ -702,6 +741,27 @@ mod tests {
         let enabled: Vec<_> = BROWSER_ARGS.split(' ').filter_map(|a| a.strip_prefix("--enable-features=")).collect();
         // One list: a second switch would replace the first.
         assert_eq!(enabled, ["ParallelDownloading"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_webrtc_choice_adds_one_fixed_switch_or_none() {
+        assert_eq!(release_args(WebRtc::Standard), BROWSER_ARGS, "the standard choice adds nothing");
+        let added = |w| release_args(w).strip_prefix(BROWSER_ARGS).map(str::to_string);
+        assert_eq!(
+            added(WebRtc::HideLocal).as_deref(),
+            Some(" --webrtc-ip-handling-policy=default_public_interface_only")
+        );
+        assert_eq!(added(WebRtc::ProxyOnly).as_deref(), Some(" --webrtc-ip-handling-policy=disable_non_proxied_udp"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn stored_text_never_reaches_the_browser_args() {
+        for stored in ["evil", "hide-local --remote-debugging-port=9222", "disable_non_proxied_udp", "--x"] {
+            let s: crate::settings::Settings = serde_json::from_str(&format!(r#"{{"webrtc":"{stored}"}}"#)).unwrap();
+            assert_eq!(release_args(s.webrtc), BROWSER_ARGS, "{stored}");
+        }
     }
 
     #[test]

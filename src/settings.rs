@@ -20,6 +20,9 @@
 //! - `https_only`, `strip_params`, `gpc`: HTTPS-only, dropping tracking
 //!   parameters from addresses, and Global Privacy Control (`privacy`; all
 //!   on by default).
+//! - `webrtc`: which of this computer's addresses calls in pages (WebRTC) may
+//!   show (standard, hide-local or proxy-only; default standard). Read once,
+//!   at start: it is a switch of the browser process (`ui::browser_args`).
 //! - `exit_clear`: clear browsing data when Taser quits (default off), and
 //!   which kinds: `exit_clear_history`, `exit_clear_cookies`,
 //!   `exit_clear_cache` (all on by default; see `exit_clear`).
@@ -187,6 +190,37 @@ impl Tracking {
             Tracking::Balanced => 2,
             Tracking::Strict => 3,
         }
+    }
+}
+
+/// Which of this computer's addresses calls in pages (WebRTC) may show. Fixed
+/// when the browser process starts, so a change waits for a restart.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum WebRtc {
+    /// Chromium's own behaviour: a page that may use the microphone or camera
+    /// sees every address, another one only made-up local names.
+    #[default]
+    Standard,
+    /// Only the address of the default way out: the public one.
+    HideLocal,
+    /// No direct UDP: calls go through a proxy or a relay, or fail.
+    ProxyOnly,
+}
+
+impl WebRtc {
+    pub const ALL: [WebRtc; 3] = [WebRtc::Standard, WebRtc::HideLocal, WebRtc::ProxyOnly];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            WebRtc::Standard => "standard",
+            WebRtc::HideLocal => "hide-local",
+            WebRtc::ProxyOnly => "proxy-only",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|w| w.id() == id)
     }
 }
 
@@ -514,6 +548,8 @@ pub struct Settings {
     pub strip_params: bool,
     #[serde(deserialize_with = "lenient_on")]
     pub gpc: bool,
+    #[serde(deserialize_with = "lenient_default")]
+    pub webrtc: WebRtc,
     #[serde(deserialize_with = "lenient_off")]
     pub exit_clear: bool,
     #[serde(deserialize_with = "lenient_on")]
@@ -701,6 +737,7 @@ impl Default for Settings {
             https_only: true,
             strip_params: true,
             gpc: true,
+            webrtc: WebRtc::default(),
             exit_clear: false,
             exit_clear_history: true,
             exit_clear_cookies: true,
@@ -1502,6 +1539,7 @@ struct View<'a> {
     https_only: bool,
     strip_params: bool,
     gpc: bool,
+    webrtc: &'a str,
     exit_clear: bool,
     exit_history: bool,
     exit_cookies: bool,
@@ -1614,6 +1652,7 @@ fn view_script(
         https_only: s.value.https_only,
         strip_params: s.value.strip_params,
         gpc: s.value.gpc,
+        webrtc: s.value.webrtc.id(),
         exit_clear: s.value.exit_clear,
         exit_history: s.value.exit_clear_history,
         exit_cookies: s.value.exit_clear_cookies,
@@ -1868,6 +1907,8 @@ pub enum SettingsCmd {
     HttpsOnly(bool),
     StripParams(bool),
     Gpc(bool),
+    /// Saved only: the browser process takes it at its next start.
+    WebRtc(WebRtc),
     /// "Clear browsing data on exit" and its three kinds.
     ExitClear(bool),
     ExitHistory(bool),
@@ -1946,6 +1987,7 @@ impl SettingsCmd {
         "st-https",
         "st-strip",
         "st-gpc",
+        "st-webrtc",
         "st-exitclear",
         "st-exithistory",
         "st-exitcookies",
@@ -2057,6 +2099,7 @@ impl SettingsCmd {
             ("st-https", a) => Self::HttpsOnly(switch(a)?),
             ("st-strip", a) => Self::StripParams(switch(a)?),
             ("st-gpc", a) => Self::Gpc(switch(a)?),
+            ("st-webrtc", a) => Self::WebRtc(WebRtc::from_id(a)?),
             ("st-exitclear", a) => Self::ExitClear(switch(a)?),
             ("st-exithistory", a) => Self::ExitHistory(switch(a)?),
             ("st-exitcookies", a) => Self::ExitCookies(switch(a)?),
@@ -2293,6 +2336,7 @@ pub(crate) fn run(app: &mut App, tab: TabId, cmd: SettingsCmd) {
             app.settings.value.gpc = on;
             apply_privacy(app);
         }
+        SettingsCmd::WebRtc(w) => app.settings.value.webrtc = w,
         SettingsCmd::ExitClear(on) => app.settings.value.exit_clear = on,
         SettingsCmd::ExitHistory(on) => app.settings.value.exit_clear_history = on,
         SettingsCmd::ExitCookies(on) => app.settings.value.exit_clear_cookies = on,
@@ -2964,6 +3008,7 @@ mod tests {
         assert_eq!((s.https_only, s.strip_params, s.gpc), (true, true, true));
         assert_eq!(s.download_dir, "");
         assert_eq!(s.tracking, Tracking::Balanced);
+        assert_eq!(s.webrtc, WebRtc::Standard);
         assert_eq!(s.appearance, Appearance::System);
         assert_eq!(s.language, LanguageChoice::System, "Windows' own language until one is picked");
         assert!(s.update_check, "the daily update check is on");
@@ -2979,7 +3024,7 @@ mod tests {
     #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn reads_what_was_saved() {
         let s = read(
-            r##"{"v":1,"engine":"bing","startup":"blank","autofill":false,"save_passwords":true,"download_dir":"C:\\Users\\x\\Downloads","tracking":"strict","https_only":false,"strip_params":false,"gpc":false,"exit_clear":true,"exit_clear_history":false,"exit_clear_cookies":true,"exit_clear_cache":false,"appearance":"dark","language":"tr","updates":false,"first_run_ublock":false,"theme":"custom","theme_color":"#102030","corners":"round","density":"compact","bookmarks_bar":"newtab","toolbar":{"order":["downloads","address","home","extensions"],"hidden":["home"]}}"##,
+            r##"{"v":1,"engine":"bing","startup":"blank","autofill":false,"save_passwords":true,"download_dir":"C:\\Users\\x\\Downloads","tracking":"strict","https_only":false,"strip_params":false,"gpc":false,"webrtc":"proxy-only","exit_clear":true,"exit_clear_history":false,"exit_clear_cookies":true,"exit_clear_cache":false,"appearance":"dark","language":"tr","updates":false,"first_run_ublock":false,"theme":"custom","theme_color":"#102030","corners":"round","density":"compact","bookmarks_bar":"newtab","toolbar":{"order":["downloads","address","home","extensions"],"hidden":["home"]}}"##,
         );
         assert_eq!((s.engine, s.startup, s.autofill), (Engine::Bing, Startup::Blank, false));
         assert!(s.save_passwords);
@@ -2991,6 +3036,8 @@ mod tests {
         assert_eq!(s.language, LanguageChoice::Turkish);
         assert!(serde_json::to_string(&s).unwrap().contains(r#""language":"tr""#), "saved by its id");
         assert_eq!((s.https_only, s.strip_params, s.gpc), (false, false, false));
+        assert_eq!(s.webrtc, WebRtc::ProxyOnly);
+        assert!(serde_json::to_string(&s).unwrap().contains(r#""webrtc":"proxy-only""#), "saved by its id");
         assert!(s.exit_clear);
         assert_eq!((s.exit_clear_history, s.exit_clear_cookies, s.exit_clear_cache), (false, true, false));
         assert_eq!(s.tracking, Tracking::Strict);
@@ -3011,7 +3058,7 @@ mod tests {
     #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn hostile_values_cost_only_their_field() {
         let s = read(
-            r#"{"engine":"evil","startup":7,"autofill":"yes","save_passwords":"yes","download_dir":"..\\x","tracking":"none","https_only":0,"strip_params":null,"gpc":"off","exit_clear":"yes","exit_clear_history":0,"exit_clear_cookies":"off","exit_clear_cache":null,"appearance":"Dark","language":"Türkçe","updates":"off","first_run_ublock":"no","theme":"Blue","theme_color":"red","corners":1,"density":"Compact","bookmarks_bar":"newTab","toolbar":["home"]}"#,
+            r#"{"engine":"evil","startup":7,"autofill":"yes","save_passwords":"yes","download_dir":"..\\x","tracking":"none","https_only":0,"strip_params":null,"gpc":"off","webrtc":"evil","exit_clear":"yes","exit_clear_history":0,"exit_clear_cookies":"off","exit_clear_cache":null,"appearance":"Dark","language":"Türkçe","updates":"off","first_run_ublock":"no","theme":"Blue","theme_color":"red","corners":1,"density":"Compact","bookmarks_bar":"newTab","toolbar":["home"]}"#,
         );
         assert_eq!(s, Settings::default(), "unknown or mistyped values read as the defaults");
         // A forward-slash folder is not hostile: it reads as its backslash form
@@ -3109,6 +3156,28 @@ mod tests {
     }
 
     #[test]
+    fn a_webrtc_choice_is_one_of_three_or_the_standard_one() {
+        for w in WebRtc::ALL {
+            assert_eq!(WebRtc::from_id(w.id()), Some(w));
+            assert_eq!(read(&format!(r#"{{"webrtc":"{}"}}"#, w.id())).webrtc, w, "the file has the id");
+        }
+        for bad in [
+            r#""""#,
+            r#""Hide-Local""#,
+            r#""hidelocal""#,
+            r#""default_public_interface_only""#,
+            r#""hide-local --remote-debugging-port=9222""#,
+            r#"["hide-local"]"#,
+            "null",
+            "1",
+            "true",
+        ] {
+            let s = read(&format!(r#"{{"webrtc":{bad},"engine":"bing"}}"#));
+            assert_eq!((s.webrtc, s.engine), (WebRtc::Standard, Engine::Bing), "{bad}");
+        }
+    }
+
+    #[test]
     fn the_language_follows_windows_only_when_asked_to() {
         const TURKISH_TURKEY: u16 = 0x041F;
         const ENGLISH_US: u16 = 0x0409;
@@ -3178,6 +3247,9 @@ mod tests {
         assert_eq!(p("st-https", Some("0")), Some(SettingsCmd::HttpsOnly(false)));
         assert_eq!(p("st-strip", Some("1")), Some(SettingsCmd::StripParams(true)));
         assert_eq!(p("st-gpc", Some("0")), Some(SettingsCmd::Gpc(false)));
+        for w in WebRtc::ALL {
+            assert_eq!(p("st-webrtc", Some(w.id())), Some(SettingsCmd::WebRtc(w)));
+        }
         assert_eq!(p("st-exitclear", Some("1")), Some(SettingsCmd::ExitClear(true)));
         assert_eq!(p("st-exithistory", Some("0")), Some(SettingsCmd::ExitHistory(false)));
         assert_eq!(p("st-exitcookies", Some("1")), Some(SettingsCmd::ExitCookies(true)));
@@ -3234,6 +3306,9 @@ mod tests {
             ("st-https", Some("true")),
             ("st-strip", Some("")),
             ("st-gpc", Some("on")),
+            ("st-webrtc", None),
+            ("st-webrtc", Some("")),
+            ("st-webrtc", Some("disable_non_proxied_udp")),
             ("st-exitclear", None),
             ("st-exitclear", Some("true")),
             ("st-exithistory", Some("")),
