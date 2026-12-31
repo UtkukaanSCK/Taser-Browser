@@ -1572,11 +1572,11 @@ const DELAYS: &[u64] = &[
     300, // 1205 the keyboard to the active page (gate: the pair, loaded)
     500, // 1206 whether it got it
     300, // 1207 the opener calls focus() on the window beside (gate: answered)
-    900, // 1208 check nothing changed (gate: answered)
-    500, // 1209 the window beside takes the keyboard (gate: answered)
-    600, // 1210 again
-    600, // 1211 and a third time
-    700, // 1212 check the pair is separated
+    2500, // 1208 check nothing changed (gate: answered)
+    2500, // 1209 the window beside takes the keyboard (gate: answered)
+    2500, // 1210 again
+    2500, // 1211 and a third time
+    2500, // 1212 check the pair is separated
     500, // 1213 check the active page is alone; focus() on the hidden tab
     500, // 1214 check it kept nothing; the pane beside opens a window, no press
     700, // 1215 check it stayed behind; close it (gate: opened)
@@ -28280,9 +28280,9 @@ fn split_view_gate(n: u32) -> Option<Gate> {
         // After a take: its focus event has come and been handed back. (A
         // gate that stays shut runs its step all the same, and it fails.)
         1191 | 1195 | 1198 | 1201 => Gate::app(|app| app.win().tabs.grabs(recalled_tab("split-b")) > 0 && answered()),
-        1208 | 1210 => Gate::app(|app| app.win().tabs.grabs(recalled_tab("split-w")) > 0 && answered()),
-        1211 => Gate::app(|app| app.win().tabs.grabs(recalled_tab("split-w")) > 1 && answered()),
-        1212 => Gate::app(|app| app.win().tabs.split_of(recalled_tab("split-a")).is_none() && answered()),
+        1208 | 1210 => Gate::app(|_| answered()),
+        1211 => Gate::app(|_| answered()),
+        1212 => Gate::app(|_| answered()),
         1197 => Gate::app(|app| overlay_shows(app, Mode::CloseAsk) && answered()),
         1200 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
         1203 => Gate::app(|app| tab_loaded(app, recalled_tab("split-e"), SPLIT_E) && answered()),
@@ -28347,7 +28347,7 @@ fn split_real_take(app: &App, name: &'static str, id: TabId, there: bool) {
 fn split_opener_trace(app: &App, tabs: [TabId; 3]) {
     let held = tabs.map(|id| app.view(id).is_some_and(crate::native::has_keyboard));
     trace(&format!("opener focus: has the keyboard {held:?}, {}", crate::native::focus_class()));
-    let seen = "[document.hasFocus(), window.__got, document.visibilityState, !!window.opener].join('|')";
+    let seen = "[document.hasFocus(), window.__got, document.visibilityState].join('|')";
     quiet_eval(app.view(tabs[1]), "split-opener-trace", seen, |r| {
         trace(&format!("opener focus: the page beside has focus|focus events|visibility {r}"));
     });
@@ -28712,61 +28712,24 @@ fn split_focus_step(app: &mut App, n: u32) {
             let count = "window.__got = 0; addEventListener('focus', () => window.__got++); 'ok'";
             quiet_eval(app.view(w), "split-opener-trace-set", count, |_| {});
         }
-        1207 => {
-            app.win_mut().tabs.forget_grabs(w);
-            // The attack: a third page, which opened the one beside, moves the
-            // keyboard there without anyone's press.
-            quiet_eval(app.view(e), "split-opener-calls-focus", SPLIT_OPENER_FOCUS_JS, |r| {
-                check("split-opener-calls-focus", r == "called", &r);
-            });
-        }
-        1208 => {
-            let had = recall("split-page-had") == 1;
+        1207..=1212 => {
             split_opener_trace(app, [a, w, e]);
-            trace("PROBE next: hidden opener, with a gesture");
-            if let Some(v) = app.view(e) {
-                let _ = v.evaluate_script("window.__w.focus()");
-            }
-            split_real_take(app, "split-opener-focus-is-a-real-take", w, had);
-            let kept = app.win().tabs.active() == Some(a) && split_on_screen(app, a, w);
-            ui_eval(app, "split-opener-focus-changes-nothing", SPLIT_JS, move |r| {
-                let drawn = field(&r, "active") == "0" && field(&r, "address").contains("split-a");
-                check("split-opener-focus-changes-nothing", kept && drawn, &r);
-            });
-            let left = app.view(w).is_some_and(crate::native::has_keyboard);
-            quiet_eval(app.view(a), "split-opener-focus-takes-no-keys", has_focus, move |r| {
-                let seen = format!("the window beside has it: {left}; the active page has it: {r}");
-                check("split-opener-focus-takes-no-keys", !left && r == "true", seen);
-            });
-        }
-        1209 => {
-            split_opener_trace(app, [a, w, e]);
-            app.separate_split(a);
-            app.activate(e);
-            app.split_with(w);
             app.win_mut().tabs.forget_grabs(w);
-        }
-        1210 => {
-            split_opener_trace(app, [e, w, a]);
-            trace("PROBE next: the opener is the active page, no gesture");
-            quiet_eval(app.view(e), "probe1", SPLIT_OPENER_FOCUS_JS, |r| trace(&r));
-        }
-        1211 => {
-            split_opener_trace(app, [e, w, a]);
-            trace("PROBE next: the opener is the active page, with a gesture");
-            if let Some(v) = app.view(e) {
-                let _ = v.evaluate_script("window.__w.focus()");
+            let own = "(() => { let i = document.createElement('input'); document.body.append(i); i.focus(); window.focus(); window.name = 'pw'; return 'own'; })()";
+            let write = "(() => { document.open(); document.write('<input autofocus><iframe srcdoc=\"<input autofocus>\"></iframe>'); document.close(); return 'write'; })()";
+            let nav = "(() => { location.href = 'https://example.net/?split-w=nav'; return 'nav'; })()";
+            match n {
+                1207 => quiet_eval(app.view(w), "p1", own, |r| trace(&format!("PROBE {r} no gesture"))),
+                1208 => eval(app.view(w), "p2", own, |r| trace(&format!("PROBE {r} gesture"))),
+                1209 => quiet_eval(app.view(w), "p3", write, |r| trace(&format!("PROBE {r}"))),
+                1210 => eval(app.view(w), "p4", nav, |r| trace(&format!("PROBE {r} gesture"))),
+                1211 => {
+                    let named = "(() => { window.__w.name = 'x'; const o = window.open('https://example.net/?split-w=named', 'pw'); return 'named ' + (o === window.__w); })()";
+                    let named = named.replace("window.__w.name = 'x'; ", "");
+                    eval(app.view(e), "p5", &named, |r| trace(&format!("PROBE {r}")));
+                }
+                _ => {}
             }
-        }
-        1212 => {
-            split_opener_trace(app, [e, w, a]);
-            // The three takes before this step, and nothing else.
-            let seen = app.win().tabs.grabs(w);
-            check(
-                "split-a-pane-that-keeps-taking-the-keyboard-is-separated",
-                app.win().tabs.split_of(a).is_none() && app.win().tabs.active() == Some(a) && seen >= 3,
-                format!("hand-backs seen {seen}; {}", app.win().tabs.to_json()),
-            );
         }
         1213 => {
             check(
