@@ -1226,10 +1226,6 @@ impl App {
         self.identity.apply(&view, handed);
         // No half-wired tab: without its events it would never update.
         setup(&view)?;
-        #[cfg(windows)]
-        if handed {
-            self.identity.apply_again(&view);
-        }
         if private {
             // What this webview downloads is private (a download event comes
             // after this, on the event loop).

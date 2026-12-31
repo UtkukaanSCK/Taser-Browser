@@ -83,7 +83,7 @@ jobs:
               names="$names all"
             fi
             json=$(printf '"%s",' $names)
-            json='["identity"]'
+            json="[${json%,}]"
           else
             json='["all"]'
           fi
@@ -144,7 +144,7 @@ jobs:
         arch: [x64]
         include:
           # ARM64: the whole self-test, one job, always (not the suites).
-          - suite: identity
+          - suite: all
             arch: arm64
     env:
       CARGO_TERM_COLOR: always
@@ -267,7 +267,6 @@ jobs:
             echo "lines: $(wc -l < "$log"), PASS: $(grep -c ' PASS ' "$log" || true), FAIL: $(grep -c ' FAIL ' "$log" || true), expected checks: $expected"
             echo '```'
             grep ' FAIL ' "$log" | sed -n '1,60p' || true
-            grep DIAG "$log" || true
             tail -n 3 "$log"
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"

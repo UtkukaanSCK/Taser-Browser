@@ -158,6 +158,11 @@ pub fn names_edge(brands: &str) -> bool {
     brands.contains(EDGE)
 }
 
+/// Whether a request's `User-Agent` is the engine's own.
+pub fn has_edge_token(user_agent: &str) -> bool {
+    user_agent.contains(" Edg/")
+}
+
 /// A string of a structured header field (RFC 8941). `text` is printable
 /// ASCII (`is_text`, `is_version`).
 fn quoted(text: &str) -> String {
@@ -335,6 +340,8 @@ mod tests {
         assert!(names_edge(r#""Chromium";v="159", "Microsoft Edge";v="159""#));
         assert!(names_edge(r#""Microsoft Edge WebView2";v="159""#));
         assert!(!names_edge(""));
+        assert!(!has_edge_token(identity.user_agent()));
+        assert!(has_edge_token(EDGE_UA));
     }
 
     #[test]

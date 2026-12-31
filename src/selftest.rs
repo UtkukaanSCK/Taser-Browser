@@ -1532,7 +1532,7 @@ const DELAYS: &[u64] = &[
     900, // 1165 a loopback page (gate: scripts answered)
     900, // 1166 what it and the server were told; a worker and a frame (gate: page and image)
     900, // 1167 what those were told; the page opens a window (gate: they have said)
-    3500, // 1168 what that was told; a private window (gate: its page and image)
+    900, // 1168 what that was told; a private window (gate: its page and image)
     900, // 1169 the same page in it (gate: its new tab page)
     900, // 1170 what it is told there (gate: the page loaded)
     900, // 1171 one window again, two tabs (gate: scripts answered)
@@ -13171,12 +13171,13 @@ const IDENTITY_WORKER: &str = "setTimeout(() => postMessage(navigator.userAgentD
 /// was told.
 const IDENTITY_WINDOW: &str = "<!doctype html><title>Window</title><script>window.xbid = \
   [navigator.userAgent, ...navigator.userAgentData.brands.map((b) => b.brand)].join('|')</script>\
-  <img src=\"/id-window-image\"><script>{ let l; const say = (m) => { sessionStorage.x = (sessionStorage.x || '') + ' ' + m + '@' + Date.now() % 100000; }; \
-  const look = () => { const b = navigator.userAgentData.brands.some((x) => x.brand === 'Taser'); if (b !== l) { l = b; say(b); } }; \
-  say('doc'); look(); setInterval(look, 5); \
-  if (!location.search.includes('again')) setTimeout(() => { location.href = location.href + 'again'; }, 1200); }</script><script>addEventListener('message', (e) => { window.xbframe = e.data.join('|'); }); \
+  <img src=\"/id-window-image\"><script>addEventListener('message', (e) => { window.xbframe = e.data.join('|'); }); \
   const f = document.createElement('iframe'); f.src = `http://127.0.0.1:${location.port}/id-frame`; \
   document.body.append(f)</script>";
+
+/// What its first script read, and what a script reads now.
+const IDENTITY_WINDOW_SAID_JS: &str =
+    "[window.xbid, navigator.userAgent, ...navigator.userAgentData.brands.map((b) => b.brand)].join('|')";
 
 /// A loopback page with an image, recording each request's headers; also the
 /// frame, the window and the worker script the identity checks start.
@@ -28269,30 +28270,18 @@ fn identity_step(app: &mut App, n: u32) {
             );
             // A window at another site, as a "Sign in with" button opens one:
             // WebView2 replaces what is in the webview it is given for it.
-            for i in 0..6 {
-                page_js(
-                    app,
-                    &format!(
-                        "window.open(`http://localhost:${{location.port}}/id-window?{i}`, 'xbid{i}', 'width=500,height=600')"
-                    ),
-                );
-            }
+            page_js(app, "window.open(`http://localhost:${location.port}/id-window`, 'xbid', 'width=500,height=600')");
         }
         1168 => {
-            for (_, v) in &app.win().views {
-                let _ = v.evaluate_script_with_callback(
-                    "location.href + ' log ' + sessionStorage.x + ' first ' + window.xbid + ' frame ' + window.xbframe + ' now ' + navigator.userAgent + navigator.userAgentData.brands.map((b) => b.brand)",
-                    move |r| trace(&format!("DIAG tab {r}")),
-                );
-            }
             let sent: Vec<_> = identity_sent().into_iter().filter(|h| h.starts_with("/id-window")).collect();
             check(
                 "identity-headers-of-a-window-a-page-opens",
                 sent.len() >= 2 && sent.iter().all(|h| names_taser(h)),
                 format!("{sent:?}"),
             );
-            page_eval(app, "identity-seen-by-a-window-a-page-opens", "window.xbid", |r| {
-                let ok = r.contains("|Taser") && r.contains("|Chromium") && !r.contains("Edg");
+            page_eval(app, "identity-seen-by-a-window-a-page-opens", IDENTITY_WINDOW_SAID_JS, |r| {
+                // First and now: WebView2 took the override away after a moment.
+                let ok = r.matches("|Taser").count() == 2 && r.matches("|Chromium").count() == 2 && !r.contains("Edg");
                 check("identity-seen-by-a-window-a-page-opens", ok, &r);
             });
             page_eval(app, "identity-seen-by-a-frame-in-that-window", "window.xbframe", |r| {
