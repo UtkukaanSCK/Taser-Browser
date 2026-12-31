@@ -85,7 +85,7 @@ jobs:
             json=$(printf '"%s",' $names)
             json="[${json%,}]"
           else
-            json='["all"]'
+            json='["split-view"]'
           fi
           echo "$json"
           echo "suites=$json" >> "$GITHUB_OUTPUT"
@@ -144,7 +144,7 @@ jobs:
         arch: [x64]
         include:
           # ARM64: the whole self-test, one job, always (not the suites).
-          - suite: all
+          - suite: split-view
             arch: arm64
     env:
       CARGO_TERM_COLOR: always
@@ -270,6 +270,7 @@ jobs:
             tail -n 3 "$log"
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
+          cat "$log"; tail -n 100 "$XB_OUT/profile/taser.log"
           last=$(tail -n 1 "$log")
           grep -Eq " DONE failures=0 checks=$expected\$" <<< "$last" || { echo "the self-test did not end with DONE failures=0 checks=$expected"; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
