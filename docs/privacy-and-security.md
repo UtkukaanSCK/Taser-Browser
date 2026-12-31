@@ -216,9 +216,10 @@ Microsoft Edge everywhere. (Should the engine accept it there and refuse it
 for one tab, that tab's `User-Agent` is put back, and its first page may
 have left without the `Edg/…` token but with Edge's `Sec-CH-UA`.)
 
-A frame of another site asks for what its HTML names before the override
-has reached it. Taser therefore also looks at each request on its way out
-and replaces `Sec-CH-UA`, `Sec-CH-UA-Full-Version` and
+A window a page opens asks for its page, and a frame of another site for
+what its HTML names, before the override has reached it. Taser therefore
+also looks at each request on its way out, takes an `Edg/…` token out of its
+`User-Agent` and replaces `Sec-CH-UA`, `Sec-CH-UA-Full-Version` and
 `Sec-CH-UA-Full-Version-List` where the brands still name Edge. This is the
 same hook Global Privacy Control uses, so with it on (the default) the
 requests pass through Taser already; with it off they now do too.
@@ -248,6 +249,9 @@ with WebView2 159.0.4402.78 unless said otherwise):
   names are asked for with Edge's `Sec-CH-UA`. Taser is not told of these
   requests, so it cannot replace the headers. What the frame loads or reads
   a moment later says Taser.
+- A window a page opens is given the override as it starts to load, so its
+  first script could still see Edge. The self-test, which looks for it, has not
+  seen it happen.
 - If the engine has not answered 3 seconds after Taser started, the tabs
   made until it does keep Edge's name until they are closed.
 

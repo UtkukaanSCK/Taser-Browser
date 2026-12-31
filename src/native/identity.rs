@@ -5,7 +5,8 @@
 //! setting, which also reaches requests the DevTools protocol does not; the
 //! protocol's override, which alone changes `navigator.userAgentData` and
 //! what `Sec-CH-UA` the engine writes; and a request hook that puts right the
-//! client hint headers still naming Edge. A frame of another site and a
+//! headers still naming Edge. A window a page opens gets the last two only,
+//! the override as it starts to navigate (`set_as_it_navigates`). A frame of another site and a
 //! dedicated worker are protocol targets of their own, so each is attached to
 //! as it appears and given the override too. None is paused for that: pausing
 //! (or attaching to service workers) left pages waiting forever. What such a
@@ -27,9 +28,12 @@
 //! `identity-seen-by-pages`, `identity-seen-by-a-cross-site-frame`,
 //! `identity-seen-by-a-worker`, `identity-headers-of-a-cross-site-frame`,
 //! `identity-headers-of-what-a-cross-site-frame-names`,
+//! `identity-headers-of-a-window-a-page-opens`,
+//! `identity-seen-by-a-window-a-page-opens`,
+//! `identity-seen-by-a-frame-in-that-window`,
 //! `identity-seen-in-a-private-tab`.
 
-use crate::identity::{BRANDS_HEADER, Identity, PROBE_JS, attached_session, names_edge};
+use crate::identity::{BRANDS_HEADER, Identity, PROBE_JS, attached_session, has_edge_token, names_edge};
 use crate::native::DevTools;
 use crate::native::devtools::value;
 use std::cell::{Cell, OnceCell};
@@ -42,7 +46,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 };
 use webview2_com::{
     CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler,
-    NavigationCompletedEventHandler, WebResourceRequestedEventHandler, take_pwstr,
+    NavigationCompletedEventHandler, NavigationStartingEventHandler, WebResourceRequestedEventHandler, take_pwstr,
 };
 use windows::core::{BOOL, HSTRING, Interface, PWSTR, w};
 use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
@@ -54,6 +58,9 @@ const PROBE_URL: &str = "https://xbid.probe.invalid/";
 
 /// How long after it was asked a content view waits for the engine.
 const WAIT: Duration = Duration::from_secs(3);
+
+/// The protocol's call that changes what a page is told.
+const OVERRIDE: &str = "Emulation.setUserAgentOverride";
 
 /// Frames and dedicated workers only, never paused.
 const AUTO_ATTACH: &str = r#"{"autoAttach":true,"waitForDebuggerOnStart":false,"flatten":true,"filter":[{"type":"iframe"},{"type":"worker"}]}"#;
@@ -88,11 +95,13 @@ impl BrowserIdentity {
     }
 
     /// Sets the identity on a new content view, before its first
-    /// navigation. Waits for the engine's answer, at most until `WAIT`
-    /// after it was asked. A failure is logged: the view loads either way.
-    pub fn apply(&mut self, view: &WebView) {
+    /// navigation; `window` if it will be handed to a page as the window it
+    /// asked for (`NewWindowTicket`). Waits for the engine's answer, at most
+    /// until `WAIT` after it was asked. A failure is logged: the view loads
+    /// either way.
+    pub fn apply(&mut self, view: &WebView, window: bool) {
         if let Some(identity) = self.known()
-            && let Err(e) = set(&view.webview(), identity)
+            && let Err(e) = set(&view.webview(), identity, window)
         {
             log!("the browser identity was not set, the page may see Microsoft Edge: {e}");
         }
@@ -186,7 +195,7 @@ fn ask_page(webview: ICoreWebView2, found: Answer) {
 /// string, the headers and the page's scripts keep agreeing on Edge.
 fn try_override(tools: &DevTools, identity: Rc<Identity>, found: Answer) {
     let tried = identity.clone();
-    tools.call("Emulation.setUserAgentOverride", tried.params(), move |reply| {
+    tools.call(OVERRIDE, tried.params(), move |reply| {
         if reply.is_none() {
             log!("Emulation.setUserAgentOverride is refused, pages see Microsoft Edge");
         }
@@ -194,7 +203,14 @@ fn try_override(tools: &DevTools, identity: Rc<Identity>, found: Answer) {
     });
 }
 
-fn set(webview: &ICoreWebView2, identity: Rc<Identity>) -> windows::core::Result<()> {
+fn set(webview: &ICoreWebView2, identity: Rc<Identity>, window: bool) -> windows::core::Result<()> {
+    let refused = Rc::new(Cell::new(false));
+    // First, as an old runtime without sessions fails here with nothing set.
+    hook_targets(webview, identity.clone(), refused.clone())?;
+    rewrite_headers(webview, identity.clone(), refused.clone())?;
+    if window {
+        return set_as_it_navigates(webview, identity, refused);
+    }
     // SAFETY: UI thread, owned interfaces (module docs of `native`).
     let settings = unsafe { webview.Settings()?.cast::<ICoreWebView2Settings2>()? };
     let mut own = PWSTR::null();
@@ -205,9 +221,47 @@ fn set(webview: &ICoreWebView2, identity: Rc<Identity>) -> windows::core::Result
     // SAFETY: UI thread, an owned interface; the HSTRING outlives the call.
     unsafe { settings.SetUserAgent(&user_agent)? };
     let tools = DevTools::of(webview.clone());
-    let refused = Rc::new(Cell::new(false));
-    tools.call("Emulation.setUserAgentOverride", identity.params(), put_back(settings, own, refused.clone()));
-    rewrite_hints(webview, identity.clone(), refused.clone())?;
+    tools.call(OVERRIDE, identity.params(), put_back(settings, own, refused));
+    tools.call("Target.setAutoAttach", AUTO_ATTACH, report("Target.setAutoAttach"));
+    Ok(())
+}
+
+/// The override for a window a page opened. WebView2 replaces what is in the
+/// view as it hands it over, so an override set before is gone; the new
+/// contents are there as the first navigation starts. The user agent setting
+/// is left alone: WebView2 gives it to the new contents some 20 ms later, and
+/// that took the override's brands away again (measured on runtimes 158 and
+/// 159). The first request, which the override comes too late for, is
+/// `rewrite_headers`'s.
+fn set_as_it_navigates(
+    webview: &ICoreWebView2,
+    identity: Rc<Identity>,
+    refused: Rc<Cell<bool>>,
+) -> windows::core::Result<()> {
+    let tools = DevTools::of(webview.clone());
+    let started = Cell::new(false);
+    let handler = NavigationStartingEventHandler::create(Box::new(move |_, _| {
+        if !started.replace(true) {
+            let refused = refused.clone();
+            tools.call(OVERRIDE, identity.params(), move |reply| {
+                if reply.is_none() {
+                    refused.set(true);
+                    log!("{OVERRIDE} failed, a window a page opened sees Microsoft Edge");
+                }
+            });
+            tools.call("Target.setAutoAttach", AUTO_ATTACH, report("Target.setAutoAttach"));
+        }
+        Ok(())
+    }));
+    let mut token = 0i64;
+    // SAFETY: UI thread, owned interfaces and handlers (module docs of
+    // `native`); `token` is a local out parameter. The handler goes with the
+    // webview.
+    unsafe { webview.add_NavigationStarting(&handler, &mut token) }
+}
+
+/// Gives every frame and worker attached to the override.
+fn hook_targets(webview: &ICoreWebView2, identity: Rc<Identity>, refused: Rc<Cell<bool>>) -> windows::core::Result<()> {
     // Without sessions there is no override to give an attached target,
     // and attaching alone would make workers say Edge.
     webview.cast::<ICoreWebView2_11>()?;
@@ -238,14 +292,14 @@ fn set(webview: &ICoreWebView2, identity: Rc<Identity>) -> windows::core::Result
             .GetDevToolsProtocolEventReceiver(w!("Target.attachedToTarget"))?
             .add_DevToolsProtocolEventReceived(&handler, &mut token)?;
     }
-    tools.call("Target.setAutoAttach", AUTO_ATTACH, report("Target.setAutoAttach"));
     Ok(())
 }
 
 /// Hooks the view's requests, those of its frames and workers too, and puts
-/// right the client hint headers that still name Edge. A frame of another
-/// site asks for what its HTML names before the override has reached it.
-fn rewrite_hints(
+/// right the headers that still name Edge. A window a page opened asks for its
+/// page, and a frame of another site for what its HTML names, before the
+/// override has reached it.
+fn rewrite_headers(
     webview: &ICoreWebView2,
     identity: Rc<Identity>,
     refused: Rc<Cell<bool>>,
@@ -276,14 +330,22 @@ fn rewrite(headers: &ICoreWebView2HttpRequestHeaders, identity: &Identity) -> wi
         // and `there` is a local out parameter.
         unsafe { headers.Contains(name, &mut there) }.map(|()| there.as_bool())
     };
-    let brands = HSTRING::from(BRANDS_HEADER);
-    if !has(&brands)? {
-        return Ok(());
+    let value = |name: &HSTRING| -> windows::core::Result<String> {
+        if !has(name)? {
+            return Ok(String::new());
+        }
+        let mut value = PWSTR::null();
+        // SAFETY: as above; `value` is the out parameter.
+        unsafe { headers.GetHeader(name, &mut value)? };
+        Ok(take_pwstr(value))
+    };
+    let user_agent = HSTRING::from("User-Agent");
+    if has_edge_token(&value(&user_agent)?) {
+        // SAFETY: UI thread, an owned interface; both HSTRINGs outlive the
+        // call.
+        unsafe { headers.SetHeader(&user_agent, &HSTRING::from(identity.user_agent()))? };
     }
-    let mut value = PWSTR::null();
-    // SAFETY: as above; `value` is the out parameter.
-    unsafe { headers.GetHeader(&brands, &mut value)? };
-    if !names_edge(&take_pwstr(value)) {
+    if !names_edge(&value(&HSTRING::from(BRANDS_HEADER))?) {
         return Ok(());
     }
     for (name, ours) in identity.hints() {
