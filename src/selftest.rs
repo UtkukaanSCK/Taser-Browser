@@ -1532,7 +1532,7 @@ const DELAYS: &[u64] = &[
     900, // 1165 a loopback page (gate: scripts answered)
     900, // 1166 what it and the server were told; a worker and a frame (gate: page and image)
     900, // 1167 what those were told; the page opens a window (gate: they have said)
-    900, // 1168 what that was told; a private window (gate: its page and image)
+    3500, // 1168 what that was told; a private window (gate: its page and image)
     900, // 1169 the same page in it (gate: its new tab page)
     900, // 1170 what it is told there (gate: the page loaded)
     900, // 1171 one window again, two tabs (gate: scripts answered)
@@ -13171,7 +13171,10 @@ const IDENTITY_WORKER: &str = "setTimeout(() => postMessage(navigator.userAgentD
 /// was told.
 const IDENTITY_WINDOW: &str = "<!doctype html><title>Window</title><script>window.xbid = \
   [navigator.userAgent, ...navigator.userAgentData.brands.map((b) => b.brand)].join('|')</script>\
-  <img src=\"/id-window-image\"><script>addEventListener('message', (e) => { window.xbframe = e.data.join('|'); }); \
+  <img src=\"/id-window-image\"><script>{ let l; const say = (m) => { sessionStorage.x = (sessionStorage.x || '') + ' ' + m + '@' + Date.now() % 100000; }; \
+  const look = () => { const b = navigator.userAgentData.brands.some((x) => x.brand === 'Taser'); if (b !== l) { l = b; say(b); } }; \
+  say('doc'); look(); setInterval(look, 5); \
+  if (!location.search.includes('again')) setTimeout(() => { location.href = location.href + 'again'; }, 1200); }</script><script>addEventListener('message', (e) => { window.xbframe = e.data.join('|'); }); \
   const f = document.createElement('iframe'); f.src = `http://127.0.0.1:${location.port}/id-frame`; \
   document.body.append(f)</script>";
 
@@ -28278,7 +28281,7 @@ fn identity_step(app: &mut App, n: u32) {
         1168 => {
             for (_, v) in &app.win().views {
                 let _ = v.evaluate_script_with_callback(
-                    "location.href + ' first ' + window.xbid + ' frame ' + window.xbframe + ' now ' + navigator.userAgent + navigator.userAgentData.brands.map((b) => b.brand)",
+                    "location.href + ' log ' + sessionStorage.x + ' first ' + window.xbid + ' frame ' + window.xbframe + ' now ' + navigator.userAgent + navigator.userAgentData.brands.map((b) => b.brand)",
                     move |r| trace(&format!("DIAG tab {r}")),
                 );
             }

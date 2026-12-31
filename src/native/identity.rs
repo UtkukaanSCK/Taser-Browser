@@ -41,8 +41,8 @@ use std::sync::Once;
 use std::time::{Duration, Instant};
 use tao::window::Window;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    COREWEBVIEW2_WEB_RESOURCE_CONTEXT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT, ICoreWebView2, ICoreWebView2_11,
-    ICoreWebView2Deferral, ICoreWebView2Environment, ICoreWebView2HttpRequestHeaders, ICoreWebView2Settings2,
+    ICoreWebView2, ICoreWebView2_11, ICoreWebView2Deferral, ICoreWebView2Environment, ICoreWebView2HttpRequestHeaders,
+    ICoreWebView2Settings2,
 };
 use webview2_com::{
     CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler,
@@ -214,7 +214,7 @@ fn try_override(tools: &DevTools, identity: Rc<Identity>, found: Answer) {
 
 thread_local! { static NTH: Cell<u32> = const { Cell::new(0) }; }
 fn quiet(window: bool) -> bool {
-    window && NTH.get() < 4
+    window
 }
 fn set(webview: &ICoreWebView2, identity: Rc<Identity>, window: bool) -> windows::core::Result<()> {
     // SAFETY: UI thread, owned interfaces (module docs of `native`).
@@ -224,8 +224,10 @@ fn set(webview: &ICoreWebView2, identity: Rc<Identity>, window: bool) -> windows
     unsafe { settings.UserAgent(&mut own)? };
     let own = HSTRING::from(take_pwstr(own));
     let user_agent = HSTRING::from(identity.user_agent());
-    // SAFETY: UI thread, an owned interface; the HSTRING outlives the call.
-    unsafe { settings.SetUserAgent(&user_agent)? };
+    if !(window && NTH.get() == 5) {
+        // SAFETY: UI thread, an owned interface; the HSTRING outlives the call.
+        unsafe { settings.SetUserAgent(&user_agent)? };
+    }
     let tools = DevTools::of(webview.clone());
     let refused = Rc::new(Cell::new(false));
     rewrite_hints(webview, identity.clone(), refused.clone())?;
@@ -281,54 +283,50 @@ fn set_in_window(webview: &ICoreWebView2, identity: Rc<Identity>) -> windows::co
     const OVERRIDE: &str = "Emulation.setUserAgentOverride";
     let tools = DevTools::of(webview.clone());
     let nth = NTH.replace(NTH.get() + 1);
-    let t0 = Instant::now();
+    let ms =
+        || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() % 100_000);
     #[cfg(feature = "selftest")]
-    let say = move |m: String| crate::selftest::trace(&format!("DIAG w{nth} +{}us {m}", t0.elapsed().as_micros()));
+    let say = move |m: String| crate::selftest::trace(&format!("DIAG w{nth} @{} {m}", ms()));
     #[cfg(not(feature = "selftest"))]
-    let say = move |m: String| drop((m, t0));
+    let say = move |m: String| drop((m, ms()));
     hook_targets(webview, identity.clone(), Rc::new(Cell::new(false)))?;
-    let (now, ours) = (tools.clone(), identity.clone());
-    let give = move || {
-        now.call(OVERRIDE, ours.params(), move |r| say(format!("override {r:?}")));
-        now.call("Target.setAutoAttach", AUTO_ATTACH, report("Target.setAutoAttach"));
-    };
-    let at_start = matches!(nth, 1 | 2);
-    if !at_start {
-        give();
-    }
-    let started = Cell::new(false);
-    let starting = NavigationStartingEventHandler::create(Box::new(move |_, _| {
-        say("starting".into());
-        if at_start && !started.replace(true) {
-            give();
+    let give = Rc::new(move |why: &'static str, on: bool| {
+        say(format!("{why} {on}"));
+        if on {
+            tools.call(OVERRIDE, identity.params(), move |r| say(format!("{why} override {r:?}")));
+            tools.call("Target.setAutoAttach", AUTO_ATTACH, report("Target.setAutoAttach"));
         }
+    });
+    let g = give.clone();
+    let first = Cell::new(true);
+    let starting = NavigationStartingEventHandler::create(Box::new(move |_, _| {
+        g("starting", first.replace(false));
         Ok(())
     }));
-    let held = Cell::new(false);
-    let requested = WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
-        let Some(args) = args else { return Ok(()) };
-        let mut context = COREWEBVIEW2_WEB_RESOURCE_CONTEXT::default();
-        // SAFETY: UI thread, the handler's own arguments; `context` is the
-        // out parameter (module docs of `native`).
-        unsafe { args.ResourceContext(&mut context)? };
-        say(format!("request {}", context.0));
-        if matches!(nth, 2 | 3 | 5) && context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT && !held.replace(true) {
-            // SAFETY: as above.
-            let id = hold(unsafe { args.GetDeferral()? });
-            tools.call(OVERRIDE, identity.params(), move |r| {
-                say(format!("held {r:?}"));
-                let_go(id);
-            });
-        }
+    let g = give.clone();
+    let loading = webview2_com::ContentLoadingEventHandler::create(Box::new(move |_, _| {
+        g("loading", matches!(nth, 0 | 4));
+        Ok(())
+    }));
+    let g = give.clone();
+    let parsed = webview2_com::DOMContentLoadedEventHandler::create(Box::new(move |_, _| {
+        g("parsed", matches!(nth, 1 | 4));
+        Ok(())
+    }));
+    let g = give;
+    let completed = NavigationCompletedEventHandler::create(Box::new(move |_, _| {
+        g("completed", matches!(nth, 2 | 4));
         Ok(())
     }));
     let mut token = 0i64;
-    // SAFETY: UI thread, owned interfaces and handlers (module docs of
-    // `native`); `token` is a local out parameter. The handlers go with the
-    // webview, and the filter for the requests is `rewrite_hints`'s.
+    // SAFETY: as elsewhere here.
     unsafe {
         webview.add_NavigationStarting(&starting, &mut token)?;
-        webview.add_WebResourceRequested(&requested, &mut token)
+        webview.add_ContentLoading(&loading, &mut token)?;
+        webview
+            .cast::<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_2>()?
+            .add_DOMContentLoaded(&parsed, &mut token)?;
+        webview.add_NavigationCompleted(&completed, &mut token)
     }
 }
 
@@ -342,6 +340,7 @@ thread_local! {
     static HELD: RefCell<Vec<(usize, ICoreWebView2Deferral)>> = const { RefCell::new(Vec::new()) };
 }
 
+#[expect(dead_code)]
 /// Holds a request until `let_go`, or `HOLD_MS`. With no timer to be had it is
 /// not held (0, which no timer has).
 fn hold(deferral: ICoreWebView2Deferral) -> usize {
