@@ -111,7 +111,7 @@
       </span>
       <div id="security" hidden
            class="group/sec -ml-1.5 mr-1.5 flex h-6 max-w-[60%] shrink-0 items-center gap-1 text-[12px] text-muted">
-        <button id="site-info" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="{{strip.site-info}}"
+        <button id="site-info" type="button" draggable="true" aria-haspopup="dialog" aria-expanded="false" aria-label="{{strip.site-info}}"
                 aria-describedby="security-status"
                 class="reach flex h-6 min-w-0 items-center gap-1.5 rounded-md px-1.5 hover:bg-hover hover:text-ink disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-accent aria-expanded:bg-hover">
           <svg aria-hidden="true" class="hidden size-3.5 shrink-0 group-data-[state=secure]/sec:block" viewBox="0 0 16 16"><path d="M4.5 7.5h7V13h-7zM6 7.5v-2a2 2 0 0 1 4 0v2"/></svg>
@@ -129,6 +129,8 @@
       <span id="suggest-status" role="status" aria-live="polite" class="sr-only"></span>
       <!-- Said when the address field refuses what was entered (core.js, xb.blocked). -->
       <span id="blocked-status" role="status" aria-live="polite" class="sr-only"></span>
+      <!-- What a move or a drop on the bookmarks bar did (bar.js). -->
+      <span id="bm-bar-status" role="status" aria-live="polite" class="sr-only"></span>
       <input id="address" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-haspopup="listbox"
              spellcheck="false" autocomplete="off" aria-label="{{strip.address}}"
              placeholder="{{strip.address.placeholder}}"
@@ -183,14 +185,26 @@
   <!-- The bookmarks bar (bar.js, src/bookmarks/bar.rs): a row under the
        toolbar, hidden while Rust does not want it (xb.rows). What does not fit
        is behind the button at the end. -->
-  <div id="bmbar" role="toolbar" aria-label="{{bookmarks.bar}}" class="flex h-(--bar-h) min-w-0 shrink-0 items-center gap-1 border-b border-line bg-toolbar px-1.5" hidden>
+  <div id="bmbar" role="toolbar" aria-label="{{bookmarks.bar}}" class="relative flex h-(--bar-h) min-w-0 shrink-0 items-center gap-1 border-b border-line bg-toolbar px-1.5" hidden>
     <div id="bm-items" class="flex h-full min-w-0 flex-1 items-center gap-1 overflow-hidden"></div>
     <p id="bm-bar-empty" class="min-w-0 flex-1 truncate px-2 text-[12px] text-muted" hidden>{{bookmarks.bar.empty}}</p>
     <button id="bm-bar-more" type="button" class="bar-item min-w-6 justify-center" title="{{bookmarks.bar.more}}"
             aria-label="{{bookmarks.bar.more}}" aria-haspopup="dialog" aria-expanded="false" hidden><span aria-hidden="true">»</span></button>
+    <!-- Where a dragged entry or link would go (bar.js). -->
+    <div id="bm-mark" class="bm-mark" aria-hidden="true" hidden></div>
     <template id="bm-folder-glyph"><svg aria-hidden="true" class="pointer-events-none size-4 shrink-0 text-muted" viewBox="0 0 16 16"><path d="M2 4.5h4l1.5 1.5H14v6.5H2z"/></svg></template>
     <template id="bm-page-glyph"><svg aria-hidden="true" class="pointer-events-none size-4 shrink-0 text-muted" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3"/></svg></template>
   </div>
+</div>
+
+<!-- Split view (xb.split): the outline of each pane and the divider between
+     them. The page webviews lie over this one, inside the outlines, so only
+     the outlines and the divider show. Left, Right, Home and End move the
+     divider; two clicks put it back to half and half. -->
+<div id="split" hidden>
+  <div id="pane-a" class="pane" aria-hidden="true"></div>
+  <div id="pane-b" class="pane" aria-hidden="true"></div>
+  <div id="divider" role="separator" tabindex="0" aria-orientation="vertical" aria-label="{{strip.split-divider}}"></div>
 </div>
 
 <!-- Fullscreen notice and message line (core.js, xb.notice). In fullscreen
@@ -246,6 +260,7 @@
       </button>
     </div>
     <span class="gline" aria-hidden="true"></span>
+    <span class="pairline" aria-hidden="true"></span>
   </div>
 </template>
 </body>

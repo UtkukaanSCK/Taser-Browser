@@ -326,6 +326,8 @@ pub enum Action {
     LastTab,
     MoveTabLeft,
     MoveTabRight,
+    SplitView,
+    OtherPane,
     ZoomIn,
     ZoomOut,
     ZoomReset,
@@ -352,6 +354,11 @@ struct Spec {
 }
 
 macro_rules! spec {
+    // An action Taser gives no keys: the user may.
+    ($id:literal) => {{
+        const SPEC: Spec = Spec { id: $id, main: &[], also: &[] };
+        &SPEC
+    }};
     ($id:literal, [$($main:expr),+]) => {
         spec!($id, [$($main),+], [])
     };
@@ -363,7 +370,7 @@ macro_rules! spec {
 
 impl Action {
     /// In the order the settings page lists them.
-    pub const ALL: [Self; 41] = [
+    pub const ALL: [Self; 43] = [
         Self::NewTab,
         Self::NewWindow,
         Self::PrivateWindow,
@@ -391,6 +398,8 @@ impl Action {
         Self::LastTab,
         Self::MoveTabLeft,
         Self::MoveTabRight,
+        Self::SplitView,
+        Self::OtherPane,
         Self::ZoomIn,
         Self::ZoomOut,
         Self::ZoomReset,
@@ -442,6 +451,8 @@ impl Action {
             Self::LastTab => spec!("last-tab", [ctrl(0x39)], [ctrl(NUMPAD9)]),
             Self::MoveTabLeft => spec!("move-tab-left", [ctrl_shift(vk::PRIOR)]),
             Self::MoveTabRight => spec!("move-tab-right", [ctrl_shift(vk::NEXT)]),
+            Self::SplitView => spec!("split-view"),
+            Self::OtherPane => spec!("other-pane"),
             Self::ZoomIn => {
                 spec!("zoom-in", [ctrl(OEM_PLUS)], [ctrl_shift(OEM_PLUS), ctrl(ADD), ctrl_shift(ADD)])
             }
@@ -502,6 +513,8 @@ impl Action {
             Self::LastTab => i18n::t("shortcuts.name.last-tab"),
             Self::MoveTabLeft => i18n::t("shortcuts.name.move-tab-left"),
             Self::MoveTabRight => i18n::t("shortcuts.name.move-tab-right"),
+            Self::SplitView => i18n::t("shortcuts.name.split-view"),
+            Self::OtherPane => i18n::t("shortcuts.name.other-pane"),
             Self::ZoomIn => i18n::t("menu.zoom-in"),
             Self::ZoomOut => i18n::t("menu.zoom-out"),
             Self::ZoomReset => i18n::t("shortcuts.name.zoom-reset"),
@@ -549,6 +562,8 @@ impl Action {
             Self::LastTab => Shortcut::Tab(TabKey::Last),
             Self::MoveTabLeft => Shortcut::Tab(TabKey::MoveLeft),
             Self::MoveTabRight => Shortcut::Tab(TabKey::MoveRight),
+            Self::SplitView => Shortcut::SplitView,
+            Self::OtherPane => Shortcut::OtherPane,
             Self::ZoomIn => Shortcut::Page(PageKey::ZoomIn),
             Self::ZoomOut => Shortcut::Page(PageKey::ZoomOut),
             Self::ZoomReset => Shortcut::Page(PageKey::ZoomReset),
@@ -889,6 +904,21 @@ mod tests {
     use super::*;
 
     const F: u32 = 0x46;
+
+    #[test]
+    fn split_view_has_no_keys_until_the_user_gives_it_some() {
+        let mut map = Keymap::default();
+        for action in [Action::SplitView, Action::OtherPane] {
+            assert_eq!(map.keys(action), [], "{action:?}");
+            assert!(!map.changed(action), "{action:?}");
+        }
+        assert_eq!(map.assign(Action::SplitView, ctrl_shift(F)), Ok(()));
+        assert_eq!(map.shortcut(F, ctrl_shift(F).mods, false), Some(Shortcut::SplitView));
+        assert_eq!(map.keys(Action::SplitView), [ctrl_shift(F)]);
+        map.reset(Action::SplitView);
+        assert!(map.is_default());
+        assert_eq!(map.shortcut(F, ctrl_shift(F).mods, false), None);
+    }
 
     #[test]
     fn keys_an_action_gave_up_are_freed_until_another_takes_them() {

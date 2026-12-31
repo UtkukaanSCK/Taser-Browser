@@ -327,6 +327,14 @@
   .bar-item {
     @apply flex h-6 max-w-40 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent;
   }
+  /* Where a dragged entry or link would go on the bar, and the folder it
+     would go into (bar.js). */
+  .bm-mark {
+    @apply pointer-events-none absolute inset-y-1 w-0.5 rounded-full bg-accent;
+  }
+  .bar-item[data-drop] {
+    @apply bg-hover outline-2 -outline-offset-2 outline-accent;
+  }
   .mi kbd {
     @apply ml-auto font-sans text-[12px] text-muted;
   }
@@ -1025,6 +1033,93 @@
   outline: none;
   background: var(--color-accent);
 }
+/* Split view (xb.split): the panes' outlines and the divider. The pages lie
+   over them, inset by the outline's width (EDGE in split_view.rs). The
+   active pane's outline is thicker as well as darker. */
+.pane {
+  position: fixed;
+  top: var(--split-y);
+  height: var(--split-height);
+  border: 1px solid var(--color-edge);
+  pointer-events: none;
+}
+.pane[data-active] {
+  border: 3px solid var(--color-accent);
+}
+#pane-a {
+  left: var(--split-x);
+  width: var(--split-left);
+}
+#pane-b {
+  left: calc(var(--split-x) + var(--split-left) + var(--split-gap));
+  width: var(--split-right);
+}
+#divider {
+  position: fixed;
+  top: var(--split-y);
+  height: var(--split-height);
+  left: calc(var(--split-x) + var(--split-left));
+  width: var(--split-gap);
+  cursor: col-resize;
+  touch-action: none;
+}
+/* The handle: a short line in the middle of the divider. */
+#divider::before {
+  content: "";
+  position: absolute;
+  top: calc(50% - 16px);
+  left: calc(50% - 1px);
+  height: 32px;
+  border-left: 2px solid var(--color-edge);
+}
+#divider:hover {
+  background: var(--color-line);
+}
+#divider:focus-visible {
+  outline: none;
+  background: var(--color-accent);
+}
+/* A message line without the column is one line under the rows: this webview
+   is the whole window while panes are on screen. */
+:root[data-split] #strip:not([data-side]) ~ #fs-notice[data-bar] {
+  bottom: auto;
+  height: 32px;
+}
+/* The two tabs of a pair: one line over both, or down their right edge in the
+   column. A border, so a contrast theme keeps it. */
+.tab .pairline {
+  display: none;
+  position: absolute;
+  top: 1px;
+  border-top: 2px solid var(--color-edge);
+  pointer-events: none;
+}
+.tab[data-split] .pairline {
+  display: block;
+}
+.tab[data-split="left"] .pairline {
+  right: 0;
+  left: 8px;
+}
+.tab[data-split="right"] .pairline {
+  right: 8px;
+  left: 0;
+}
+#strip[data-side] .tab[data-split] .pairline {
+  top: 0;
+  right: 1px;
+  bottom: 0;
+  left: auto;
+  border-top: 0;
+  border-right: 2px solid var(--color-edge);
+}
+#strip[data-side] .tab[data-split="left"] .pairline {
+  top: 6px;
+}
+#strip[data-side] .tab[data-split="right"] .pairline {
+  bottom: 6px;
+}
+
 /* Collapsed: the icons alone. */
 #strip[data-side][data-collapsed] .tab-body {
   justify-content: center;
@@ -1265,7 +1360,7 @@
   /* What is drawn straight on the picture is drawn in the text colour: the
      muted grey and the accent were measured against plain surfaces only. The
      address field keeps its own surface, and so its own colours. */
-  :root[data-wall] :is(#tabbar, #toolbar > .nav, #bmbar, #loadbar) {
+  :root[data-wall] :is(#tabbar, #toolbar > .nav, #bmbar, #loadbar, #split) {
     --color-muted: var(--color-ink);
     --color-accent: var(--color-ink);
     --color-accent-text: var(--color-ink);
@@ -1329,8 +1424,12 @@ body:has(> #customize:not([hidden])) {
     border-top: 0;
     border-left: 4px solid Highlight;
   }
-  #side-grip:focus-visible {
+  #side-grip:focus-visible,
+  #divider:focus-visible {
     background: Highlight;
+  }
+  .pane[data-active] {
+    border-color: Highlight;
   }
   .ctn-mark {
     border: 1px solid CanvasText;

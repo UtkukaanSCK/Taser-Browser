@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1669;
+const EXPECTED_CHECKS: u32 = 1735;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1172;
+const FINAL_STEP: u32 = 1252;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -126,7 +126,10 @@ const SUITES: &[Suite] = &[
     Suite { name: "toolbar-buttons", first: 1092, last: 1110, needs_overlay: true, checks: 16 },
     Suite { name: "wallpapers", first: 1111, last: 1127, needs_overlay: false, checks: 18 },
     Suite { name: "customize", first: 1128, last: 1164, needs_overlay: true, checks: 29 },
-    Suite { name: "identity", first: 1165, last: 1172, needs_overlay: false, checks: 12 },
+    Suite { name: "bookmarks-drag", first: 1165, last: 1184, needs_overlay: true, checks: 15 },
+    Suite { name: "webrtc", first: 1185, last: 1189, needs_overlay: false, checks: 5 },
+    Suite { name: "split-view", first: 1190, last: 1244, needs_overlay: true, checks: 46 },
+    Suite { name: "identity", first: 1245, last: 1252, needs_overlay: false, checks: 12 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1529,14 +1532,94 @@ const DELAYS: &[u64] = &[
     900, // 1162 its button; click it (gate: that window ready)
     900, // 1163 its panel; a choice from the first window (gate: that panel up)
     900, // 1164 one window, two tabs, the look as before (gate: scripts answered)
-    900, // 1165 a loopback page (gate: scripts answered)
-    900, // 1166 what it and the server were told; a worker and a frame (gate: page and image)
-    900, // 1167 what those were told; the page opens a window (gate: they have said)
-    900, // 1168 what that was told; a private window (gate: its page and image)
-    900, // 1169 the same page in it (gate: its new tab page)
-    900, // 1170 what it is told there (gate: the page loaded)
-    900, // 1171 one window again, two tabs (gate: scripts answered)
-    900, // 1172 close one tab; last tab close quits (gate: restored, two tabs)
+    900, // 1165 drag fixtures at the front of the bar; the bar on; a page
+    900, // 1166 an item dragged over another: the mark (gate: the fixtures drawn)
+    600, // 1167 dropped in front of it
+    900, // 1168 reordered and saved (gate: the new order read out)
+    600, // 1169 an item dragged over a folder
+    600, // 1170 dropped into it
+    900, // 1171 it is in the folder (gate: off the bar, read out)
+    600, // 1172 a drag left and a drag cancelled
+    600, // 1173 a link dropped on the bar
+    900, // 1174 bookmarked where it landed (gate: drawn, read out)
+    600, // 1175 a script link dropped
+    900, // 1176 refused (gate: read out)
+    600, // 1177 a drop on the rest of the strip
+    600, // 1178 the page icon dropped on the bar
+    900, // 1179 the page bookmarked there (gate: drawn, read out)
+    600, // 1180 an item's menu
+    900, // 1181 it offers the moves (gate: the menu)
+    600, // 1182 "Move left"
+    900, // 1183 moved, focus with it (gate: the list closed, read out)
+    900, // 1184 the order in the file; the bar off again
+    900, // 1185 one tab; the settings at "Privacy" (gate: scripts answered)
+    900, // 1186 the standard choice; click "Hide local address" (gate: drawn)
+    900, // 1187 held and saved; click "Only through the proxy" (gate: held)
+    900, // 1188 held and saved; click "Standard" (gate: held)
+    900, // 1189 saved again; one tab (gate: held)
+    300, // 1190 two tabs, each with a page (gate: one window, idle)
+    300, // 1191 right-click the second in the strip (gate: both loaded)
+    300, // 1192 check the menu; "Open in split view" (gate: the tab menu is up)
+    500, // 1193 check both panes; press in the other page (gate: the panes drawn)
+    500, // 1194 check it is active; the other-pane shortcut (gate: the strip says so)
+    300, // 1195 check back; move the divider (gate: the strip says so)
+    500, // 1196 check 30 per cent; double-click the divider (gate: drawn)
+    500, // 1197 check halves; Right on the divider (gate: drawn)
+    500, // 1198 check 52 per cent; a third tab (gate: drawn)
+    500, // 1199 check it is alone; back to the pair (gate: loaded, no panes drawn)
+    500, // 1200 check the pair; dark (gate: the panes drawn)
+    600, // 1201 check the outlines, picture; light (gate: the strip is dark)
+    600, // 1202 picture; session file; narrow window (gate: the strip is light)
+    600, // 1203 check one page; wide again (gate: 600 wide, no panes drawn)
+    600, // 1204 check both; F11 (gate: 1224 wide, panes drawn)
+    500, // 1205 check the active page has the window; F11 (gate: covers it)
+    600, // 1206 check both; close the active half (gate: restored, panes drawn)
+    500, // 1207 check the other is whole; a second window (gate: no panes drawn)
+    300, // 1208 a pair in it at 30 per cent (gate: the window is ready)
+    500, // 1209 close it; reopen it (gate: both pages loaded)
+    500, // 1210 check the pair is back; close it (gate: ready, panes there)
+    500, // 1211 a pair of two loaded pages again (gate: one window)
+    300, // 1212 the keyboard to the active page (gate: both loaded)
+    500, // 1213 whether it got it
+    300, // 1214 the other page takes the keyboard (gate: answered)
+    700, // 1215 check nothing changed; keys typed in the other page (gate: answered)
+    600, // 1216 the address bar
+    600, // 1217 whether it got the keyboard
+    300, // 1218 the other page takes it (gate: answered)
+    700, // 1219 check the address bar has it still
+    300, // 1220 the question before quitting (gate: answered)
+    600, // 1221 the other page takes the keyboard (gate: the question is up)
+    900, // 1222 check the question is still up; "no" (the delay lets a blur arrive)
+    600, // 1223 the menu
+    600, // 1224 the other page takes the keyboard (gate: the menu up)
+    900, // 1225 check the menu is still up; close it (the delay lets a blur arrive)
+    600, // 1226 a page on its own, to open a window from
+    300, // 1227 it opens one (gate: loaded)
+    300, // 1228 that window beside the first page (gate: loaded)
+    300, // 1229 the keyboard to the active page (gate: the pair, loaded)
+    500, // 1230 whether it got it
+    300, // 1231 the opener calls focus() on the window beside (gate: answered)
+    900, // 1232 check nothing changed (the delay lets a take arrive)
+    500, // 1233 the window beside takes the keyboard (gate: answered)
+    600, // 1234 again
+    600, // 1235 and a third time
+    700, // 1236 check the pair is separated
+    500, // 1237 check the active page is alone; focus() on the hidden tab
+    500, // 1238 check it kept nothing; the pane beside opens a window, no press
+    700, // 1239 check it stayed behind; close it (gate: opened)
+    300, // 1240 a new tab page on the right of a pair (gate: scripts answered)
+    500, // 1241 check the pair; "Customize" (gate: both loaded, the panes drawn)
+    500, // 1242 check one page and the panel; the hidden half's view (gate: the panel up)
+    500, // 1243 check the panel has the keyboard; close it (gate: scripts answered)
+    500, // 1244 check both pages; separate (gate: the panes drawn)
+    900, // 1245 a loopback page (gate: scripts answered)
+    900, // 1246 what it and the server were told; a worker and a frame (gate: page and image)
+    900, // 1247 what those were told; the page opens a window (gate: they have said)
+    900, // 1248 what that was told; a private window (gate: its page and image)
+    900, // 1249 the same page in it (gate: its new tab page)
+    900, // 1250 what it is told there (gate: the page loaded)
+    900, // 1251 one window again, two tabs (gate: scripts answered)
+    900, // 1252 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4242,6 +4325,9 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| toolbar_buttons_gate(n))
                 .or_else(|| wallpaper_gate(n))
                 .or_else(|| customize_gate(n))
+                .or_else(|| bookmarks_drag_gate(n))
+                .or_else(|| webrtc_gate(n))
+                .or_else(|| split_view_gate(n))
                 .or_else(|| identity_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
@@ -12332,7 +12418,10 @@ fn run(app: &mut App, n: u32) {
         1092..=1110 => toolbar_buttons_step(app, n),
         1111..=1127 => wallpaper_step(app, n),
         1128..=1164 => customize_step(app, n),
-        1165..=1171 => identity_step(app, n),
+        1165..=1184 => bookmarks_drag_step(app, n),
+        1185..=1189 => webrtc_step(app, n),
+        1190..=1244 => split_view_step(app, n),
+        1245..=1251 => identity_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -20214,6 +20303,7 @@ fn ctn_restore(app: &mut App) {
         pinned: false,
         container: Some(999_999),
         group: None,
+        split: None,
     });
     let old: Vec<TabId> = app.win().tabs.ids().collect();
     // Before the restore: the next request for this page is the restored tab's.
@@ -27132,7 +27222,7 @@ fn bookmarks_bar_step(app: &mut App, n: u32) {
                 check("bar-icon-keeps-the-buttons", r == BAR_ICON, &r);
             });
             overlay_eval(app, "bar-item-menu-has-the-list-actions", BAR_LIST_JS, |r| {
-                let menu = field(&r, "list") == "false" && field(&r, "actions") == "otd";
+                let menu = field(&r, "list") == "false" && field(&r, "actions") == "otlgd";
                 check("bar-item-menu-has-the-list-actions", menu, &r);
             });
             overlay_js(app, "document.querySelector('#bm-menu [data-action=o]').click()");
@@ -28169,10 +28259,1033 @@ fn customize_step(app: &mut App, n: u32) {
             let before = usize::try_from(recall("cz-appearance")).ok().and_then(|i| Appearance::ALL.get(i).copied());
             settings_cmd(app, SettingsCmd::Appearance(before.unwrap_or_default()));
             close_settings(app);
-            // The finale closes two tabs.
+            // Back to the suite's own tab.
             app.activate(recalled_tab("cz-tab"));
             cz_set(app, SettingsCmd::Corners(Corners::Normal));
             cz_set(app, SettingsCmd::Density(Density::Normal));
+        }
+        _ => {}
+    }
+}
+
+// ---- Two tabs side by side (suite `split-view`) ----
+
+const SPLIT_A: &str = "https://example.com/?split-a";
+const SPLIT_B: &str = "https://example.com/?split-b";
+const SPLIT_C: &str = "https://example.com/?split-c";
+const SPLIT_D: &str = "https://example.com/?split-d";
+const SPLIT_E: &str = "https://example.com/?split-e";
+const SPLIT_W: &str = "https://example.net/?split-w";
+const SPLIT_BESIDE: &str = "https://example.net/?split-beside";
+
+/// What the strip draws of split view: the two outlines (`x,y,width,height`),
+/// which is marked active and how thick each is, the divider's place (per
+/// cent), the halves marked in the tab list and the address field.
+const SPLIT_JS: &str = "(() => { const el = (id) => document.getElementById(id); \
+    const box = (e) => { const b = e.getBoundingClientRect(); \
+    return [b.x, b.y, b.width, b.height].map(Math.round).join(); }; \
+    const [a, b] = [el('pane-a'), el('pane-b')]; \
+    return 'on=' + !el('split').hidden + ';a=' + box(a) + ';b=' + box(b) \
+    + ';active=' + (a.hasAttribute('data-active') ? 0 : b.hasAttribute('data-active') ? 1 : -1) \
+    + ';edges=' + [a, b].map((p) => parseFloat(getComputedStyle(p).borderTopWidth)).join() \
+    + ';now=' + el('divider').getAttribute('aria-valuenow') \
+    + ';tabs=' + [...document.querySelectorAll('#tablist [data-id]')].map((t) => t.dataset.split || '-').join() \
+    + ';address=' + el('address').value \
+    + ';dark=' + matchMedia('(prefers-color-scheme: dark)').matches; })()";
+
+/// Run in the page that opened `window.__w`: it asks for the keyboard there.
+/// WebView2 moves nothing for it from one view to another (seen on x64 and
+/// ARM64, with a gesture and without), so what follows is checked as a
+/// result, not as a take that was handed back.
+const SPLIT_OPENER_FOCUS_JS: &str =
+    "(() => { const w = window.__w; if (!w || w.closed) return 'none'; w.focus(); return 'called'; })()";
+
+/// Which of the split items the tab menu offers.
+const SPLIT_MENU_JS: &str = "(() => { const shown = (id) => !document.getElementById(id).hidden; \
+    return 'open=' + shown('t-split') + ';separate=' + shown('t-separate') + ';swap=' + shown('t-swap'); })()";
+
+/// Whether the two tabs are the pair on screen, the left one first.
+fn split_on_screen(app: &App, left: TabId, right: TabId) -> bool {
+    app.win().panes.is_some_and(|p| p.left == left && p.right == right)
+}
+
+/// Both pages of the current window are where a divider at `permille` puts
+/// them (3 px inside their outlines, 8 px of divider between), shown, above
+/// the strip's webview, which has the whole window.
+fn split_bounds(app: &App, left: TabId, right: TabId, permille: u16) -> Result<String, String> {
+    let (w, h) = logical_size(app);
+    let y = app.top_rows().height();
+    let panes = w - 8.0;
+    let wide = (panes * f64::from(permille) / 1000.0).floor();
+    let want = [(3.0, y + 3.0, wide - 6.0, h - y - 6.0), (wide + 11.0, y + 3.0, panes - wide - 6.0, h - y - 6.0)];
+    let near = |got: (f64, f64, f64, f64), want: (f64, f64, f64, f64)| {
+        [got.0 - want.0, got.1 - want.1, got.2 - want.2, got.3 - want.3].iter().all(|d| d.abs() <= 1.5)
+    };
+    let ui = bounds_of(app, &app.win().ui);
+    let mut good = near(ui, (0.0, 0.0, w, h));
+    let mut seen = format!("window {w}x{h}, ui {ui:?}");
+    for (id, want) in [left, right].into_iter().zip(want) {
+        let Some(v) = app.view(id) else { return Err(format!("tab {id} has no webview")) };
+        let got = bounds_of(app, v);
+        let shown = visible(v) && vt_above(app.win(), v, &app.win().ui);
+        good &= near(got, want) && shown;
+        seen += &format!("; tab {id}: {got:?} want {want:?}, shown above the strip {shown}");
+    }
+    if good { Ok(seen) } else { Err(seen) }
+}
+
+/// The strip's drawing of split view is as `ok` says.
+fn split_drawn(ok: fn(&str) -> bool) -> Script {
+    Script { view: ui_view, js: || SPLIT_JS.to_string(), ok }
+}
+
+/// Both pages of the pair have loaded.
+fn split_loaded(app: &App, a: TabId, b: TabId) -> bool {
+    tab_loaded(app, a, SPLIT_A) && tab_loaded(app, b, SPLIT_B)
+}
+
+fn split_view_gate(n: u32) -> Option<Gate> {
+    let drawn = |app: fn(&App) -> bool, ok: fn(&str) -> bool| Gate::app(app).and(split_drawn(ok));
+    // Both pages of the first pair are on screen.
+    let paired: fn(&App) -> bool =
+        |app| split_on_screen(app, recalled_tab("split-a"), recalled_tab("split-b")) && answered();
+    Some(match n {
+        1190 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        1191 => Gate::app(|app| split_loaded(app, recalled_tab("split-a"), recalled_tab("split-b")) && answered()),
+        1192 => Gate::app(|app| tab_menu_up(app, "split-b") && answered()),
+        1193 => drawn(
+            |app| {
+                let pair = split_on_screen(app, recalled_tab("split-a"), recalled_tab("split-b"));
+                pair && overlay_closed(app) && answered()
+            },
+            |r| field(r, "on") == "true" && field(r, "active") == "0" && field(r, "tabs") == "left,right",
+        ),
+        1194 => drawn(
+            |app| app.win().tabs.active() == Some(recalled_tab("split-b")) && answered(),
+            |r| field(r, "active") == "1" && field(r, "address").contains("split-b"),
+        ),
+        1195 => drawn(
+            |app| app.win().tabs.active() == Some(recalled_tab("split-a")) && answered(),
+            |r| field(r, "active") == "0" && field(r, "address").contains("split-a"),
+        ),
+        1196 => drawn(paired, |r| field(r, "now") == "30"),
+        1197 => drawn(paired, |r| field(r, "now") == "50"),
+        1198 => drawn(paired, |r| field(r, "now") == "52"),
+        1199 => {
+            drawn(|app| app.win().panes.is_none() && loaded(app, SPLIT_C) && answered(), |r| field(r, "on") == "false")
+        }
+        1200 => drawn(paired, |r| field(r, "on") == "true" && field(r, "active") == "1"),
+        1201 => drawn(paired, |r| field(r, "on") == "true" && field(r, "dark") == "true"),
+        1202 => drawn(paired, |r| field(r, "on") == "true" && field(r, "dark") == "false"),
+        1203 => drawn(
+            |app| window_is(app, 600.0, 800.0) && app.win().panes.is_none() && answered(),
+            |r| field(r, "on") == "false",
+        ),
+        1204 => drawn(
+            |app| window_is(app, 1224.0, 800.0) && app.win().panes.is_some() && answered(),
+            |r| field(r, "on") == "true",
+        ),
+        1205 => Gate::app(|app| app.win().fullscreen.on() && fullscreen_layout(app).is_ok() && answered()),
+        1206 => drawn(
+            |app| {
+                let back = !app.win().fullscreen.on() && !app.win().fullscreen.notice_up();
+                back && window_is(app, 1224.0, 800.0) && app.win().panes.is_some() && answered()
+            },
+            |r| field(r, "on") == "true",
+        ),
+        1207 => drawn(
+            |app| app.win().tabs.get(recalled_tab("split-b")).is_none() && app.win().panes.is_none() && answered(),
+            |r| field(r, "on") == "false",
+        ),
+        1208 => Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app)) && answered()),
+        1209 => Gate::app(|app| {
+            let (d, e) = (recalled_tab("split-d"), recalled_tab("split-e"));
+            app.wins.get(newest_window(app)).is_some_and(|w| {
+                [(d, SPLIT_D), (e, SPLIT_E)]
+                    .iter()
+                    .all(|(id, url)| w.tabs.get(*id).is_some_and(|t| t.url == *url && !t.loading))
+            }) && answered()
+        }),
+        1210 => Gate::app(|app| {
+            let back = newest_window(app);
+            app.wins.len() == 2
+                && window_ready(app, back)
+                && app.wins.get(back).is_some_and(|w| w.panes.is_some())
+                && answered()
+        }),
+        1211 => Gate::app(|app| app.wins.len() == 1 && answered()),
+        1212 => Gate::app(|app| {
+            let (a, b) = (recalled_tab("split-a"), recalled_tab("split-b"));
+            split_on_screen(app, a, b) && split_loaded(app, a, b) && answered()
+        }),
+        1214 | 1218 | 1220 | 1231..=1233 | 1238 => Gate::app(|_| answered()),
+        // After a take: its focus event has come and been handed back. (A
+        // gate that stays shut runs its step all the same, and it fails.)
+        1215 | 1219 | 1222 | 1225 => Gate::app(|app| app.win().tabs.grabs(recalled_tab("split-b")) > 0 && answered()),
+        1234 => Gate::app(|app| app.win().tabs.grabs(recalled_tab("split-w")) > 0 && answered()),
+        1235 => Gate::app(|app| app.win().tabs.grabs(recalled_tab("split-w")) > 1 && answered()),
+        1236 => Gate::app(|app| app.win().tabs.split_of(recalled_tab("split-a")).is_none() && answered()),
+        1221 => Gate::app(|app| overlay_shows(app, Mode::CloseAsk) && answered()),
+        1224 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
+        1227 => Gate::app(|app| tab_loaded(app, recalled_tab("split-e"), SPLIT_E) && answered()),
+        1228 => Gate::app(|app| split_tab_at(app, SPLIT_W).is_some_and(|w| tab_loaded(app, w, SPLIT_W)) && answered()),
+        1229 => Gate::app(|app| {
+            let (a, w) = (recalled_tab("split-a"), recalled_tab("split-w"));
+            split_on_screen(app, a, w) && tab_loaded(app, a, SPLIT_A) && answered()
+        }),
+        1239 => Gate::app(|app| split_tab_at(app, SPLIT_BESIDE).is_some() && answered()),
+        1240 => Gate::app(|_| answered()),
+        1241 => drawn(
+            |app| {
+                let (a, p) = (recalled_tab("split-a"), recalled_tab("split-p"));
+                let new_tab = active_url(app) == crate::url::BLANK && idle(app);
+                split_on_screen(app, a, p) && tab_loaded(app, a, SPLIT_A) && new_tab && answered()
+            },
+            |r| field(r, "on") == "true" && field(r, "active") == "1",
+        ),
+        1242 => Gate::app(|app| {
+            overlay_shows(app, Mode::Customize) && app.win().panes.is_none() && cz_docked(app) && answered()
+        })
+        .and(in_overlay(|| CZ_JS.to_string(), |r| field(r, "focus") == "cz-title")),
+        1243 => Gate::app(|_| answered()),
+        1244 => {
+            drawn(|app| overlay_closed(app) && app.win().panes.is_some() && answered(), |r| field(r, "on") == "true")
+        }
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+/// The tab of the current window at `url`: one a page has opened.
+fn split_tab_at(app: &App, url: &str) -> Option<TabId> {
+    app.win().tabs.ids().find(|id| app.win().tabs.get(*id).is_some_and(|t| t.url.starts_with(url)))
+}
+
+/// Keeps whether `js` answers "true" in `view` as `key` (1 or 0), for a check
+/// that can only claim what was there before.
+fn split_had(view: Option<&wry::WebView>, key: &'static str, js: &str) {
+    quiet_eval(view, key, js, move |r| remember(key, i64::from(r == "true")));
+}
+
+/// The view of tab `id` takes the keyboard with nobody pressing anything, as
+/// a page's `focus()` does. The tab's count of such takes starts over.
+fn split_take_keyboard(app: &mut App, id: TabId) {
+    app.win_mut().tabs.forget_grabs(id);
+    if let Some(v) = app.view(id) {
+        let _ = v.focus();
+    }
+}
+
+/// Fails a run in which the checks around a take of tab `id` would pass for
+/// nothing: the keyboard was not where it was to be kept (`there`), or the
+/// take raised no focus event, so nothing was handed back.
+fn split_real_take(app: &App, name: &'static str, id: TabId, there: bool) {
+    let seen = app.win().tabs.grabs(id);
+    check(name, there && seen > 0, format!("the keyboard was there: {there}; hand-backs seen: {seen}"));
+}
+
+fn overlay_has_keyboard(app: &App) -> bool {
+    app.win().overlay.view().is_some_and(crate::native::has_keyboard)
+}
+
+fn split_view_step(app: &mut App, n: u32) {
+    use crate::settings::{Appearance, SettingsCmd};
+    // The last steps work in a second window; the others are the first's.
+    if !matches!(n, 1210) {
+        app.wins.select(WinId::FIRST);
+    }
+    let (a, b) = (recalled_tab("split-a"), recalled_tab("split-b"));
+    match n {
+        1190 => {
+            crate::overlay::close(app);
+            app.foreground = None;
+            close_settings(app);
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(SPLIT_A.into())));
+            let a = app.win().tabs.active();
+            let b = app.add_tab(SPLIT_B, crate::tabs::Placement::End);
+            app.activate(b);
+            remember("split-a", a.map_or(-1, |id| id as i64));
+            remember("split-b", b as i64);
+        }
+        1191 => {
+            app.activate(a);
+            tab_context_menu(app, b);
+        }
+        1192 => {
+            overlay_eval(app, "split-tab-menu-offers-to-open-beside", SPLIT_MENU_JS, |r| {
+                let good = field(&r, "open") == "true" && field(&r, "separate") == "false";
+                check("split-tab-menu-offers-to-open-beside", good && field(&r, "swap") == "false", &r);
+            });
+            overlay_click(app, "#t-split");
+        }
+        1193 => {
+            let order = tab_order(app);
+            check(
+                "split-joining-keeps-the-active-tab",
+                app.win().tabs.active() == Some(a) && order == [a, b] && split_on_screen(app, a, b),
+                app.win().tabs.to_json(),
+            );
+            let shown = [a, b].iter().all(|id| app.view(*id).is_some_and(visible));
+            check("split-shows-both-pages", shown, "a page of the pair is not shown");
+            let bounds = split_bounds(app, a, b, 500);
+            check("split-pages-fill-the-two-panes", bounds.is_ok(), format!("{bounds:?}"));
+            let y = app.top_rows().height();
+            let tall = logical_size(app).1 - y;
+            let want = [format!("0,{y:.0},596,{tall:.0}"), format!("604,{y:.0},596,{tall:.0}")];
+            ui_eval(app, "split-strip-draws-the-two-outlines", SPLIT_JS, move |r| {
+                let good = field(&r, "a") == want[0] && field(&r, "b") == want[1] && field(&r, "now") == "50";
+                check("split-strip-draws-the-two-outlines", good, format!("{r} want {want:?}"));
+            });
+            // What a click in the page beside is heard as.
+            let pressed = app.view(b).and_then(|v| crate::native::simulate_press(v, false));
+            remember("split-pressed", i64::from(pressed == Some(false)));
+        }
+        1194 => {
+            let bounds = split_bounds(app, a, b, 500);
+            let pressed = recall("split-pressed");
+            check(
+                "split-press-in-the-other-page-makes-it-active",
+                pressed == 1 && app.win().tabs.active() == Some(b) && split_on_screen(app, a, b) && bounds.is_ok(),
+                format!("press recorded: {pressed}; {bounds:?} {}", app.win().tabs.to_json()),
+            );
+            ui_eval(app, "split-address-field-follows-the-active-pane", SPLIT_JS, |r| {
+                let follows = field(&r, "address").contains("split-b") && field(&r, "active") == "1";
+                check("split-address-field-follows-the-active-pane", follows, &r);
+            });
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::OtherPane));
+        }
+        1195 => {
+            check(
+                "split-other-pane-shortcut-goes-back",
+                app.win().tabs.active() == Some(a) && split_on_screen(app, a, b),
+                app.win().tabs.to_json(),
+            );
+            send_ui(app, "split-ratio:300");
+        }
+        1196 => {
+            let bounds = split_bounds(app, a, b, 300);
+            ui_eval(app, "split-ratio-moves-the-pages-and-the-outlines", SPLIT_JS, move |r| {
+                let drawn = field(&r, "a").split(',').nth(2) == Some("357");
+                check(
+                    "split-ratio-moves-the-pages-and-the-outlines",
+                    drawn && bounds.is_ok(),
+                    format!("{bounds:?} {r}"),
+                );
+            });
+            ui_js(app, "document.getElementById('divider').dispatchEvent(new MouseEvent('dblclick'))");
+        }
+        1197 => {
+            let bounds = split_bounds(app, a, b, 500);
+            check("split-double-click-on-the-divider-halves-them", bounds.is_ok(), format!("{bounds:?}"));
+            ui_js(
+                app,
+                "document.getElementById('divider').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))",
+            );
+        }
+        1198 => {
+            let bounds = split_bounds(app, a, b, 520);
+            check("split-divider-moves-with-the-arrows", bounds.is_ok(), format!("{bounds:?}"));
+            let c = app.add_tab(SPLIT_C, crate::tabs::Placement::End);
+            app.activate(c);
+        }
+        1199 => {
+            check(
+                "split-another-tab-is-shown-alone",
+                only_active_visible(app) && laid_out_now(app),
+                app.win().tabs.to_json(),
+            );
+            app.activate(b);
+        }
+        1200 => {
+            let bounds = split_bounds(app, a, b, 520);
+            check(
+                "split-coming-back-shows-the-pair-as-it-was",
+                app.win().tabs.active() == Some(b) && bounds.is_ok(),
+                format!("{bounds:?}"),
+            );
+            let was = Appearance::ALL.iter().position(|x| *x == app.settings.value.appearance);
+            remember("split-appearance", was.map_or(0, |i| i as i64));
+            settings_cmd(app, SettingsCmd::Appearance(Appearance::Dark));
+            app.activate(b);
+        }
+        1201 => {
+            ui_eval(app, "split-active-outline-is-thicker-than-the-other", SPLIT_JS, |r| {
+                // The right pane is the active one.
+                let widths: Vec<f64> = field(&r, "edges").split(',').filter_map(|w| w.parse().ok()).collect();
+                let thicker = matches!(widths[..], [other, active] if active > other && other > 0.0);
+                check("split-active-outline-is-thicker-than-the-other", thicker, &r);
+            });
+            vt_save(app.win(), "split-dark");
+            settings_cmd(app, SettingsCmd::Appearance(Appearance::Light));
+            app.activate(b);
+        }
+        1202 => {
+            vt_save(app.win(), "split-light");
+            let was = usize::try_from(recall("split-appearance")).ok().and_then(|i| Appearance::ALL.get(i).copied());
+            settings_cmd(app, SettingsCmd::Appearance(was.unwrap_or_default()));
+            app.activate(b);
+            // The full run has "clear on exit" on, which keeps the tabs out of the file.
+            let held_clear = std::mem::replace(&mut app.settings.value.exit_clear, false);
+            let saved = saved_tabs(app);
+            app.settings.value.exit_clear = held_clear;
+            let marks: Vec<Option<u64>> = saved.iter().map(|t| t["split"].as_u64()).collect();
+            check("split-session-file-keeps-the-pair", marks == [Some(520), None, None], format!("{saved:?}"));
+            app.win().window.set_inner_size(LogicalSize::new(600.0, 800.0));
+        }
+        1203 => {
+            check(
+                "split-narrow-window-shows-the-active-page-alone",
+                only_active_visible(app) && laid_out_now(app) && app.win().tabs.split_of(b).is_some(),
+                app.win().tabs.to_json(),
+            );
+            app.win().window.set_inner_size(LogicalSize::new(1224.0, 800.0));
+        }
+        1204 => {
+            let bounds = split_bounds(app, a, b, 520);
+            check("split-wide-window-shows-both-again", bounds.is_ok(), format!("{bounds:?}"));
+            press(app, crate::page_tools::keys::F11, NONE);
+        }
+        1205 => {
+            let other = app.view(a).is_some_and(visible);
+            let layout = fullscreen_layout(app);
+            check(
+                "split-fullscreen-gives-the-window-to-the-active-page",
+                layout.is_ok() && !other,
+                format!("{layout:?}, the other page shown {other}"),
+            );
+            press(app, crate::page_tools::keys::F11, NONE);
+        }
+        1206 => {
+            let bounds = split_bounds(app, a, b, 520);
+            check("split-comes-back-after-fullscreen", bounds.is_ok(), format!("{bounds:?}"));
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::CloseTab));
+        }
+        1207 => {
+            check(
+                "split-closing-one-half-leaves-the-other-whole",
+                app.win().tabs.active() == Some(a)
+                    && app.win().tabs.len() == 2
+                    && app.win().tabs.split_of(a).is_none()
+                    && only_active_visible(app)
+                    && laid_out_now(app),
+                app.win().tabs.to_json(),
+            );
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::NewWindow));
+        }
+        1208 => {
+            let second = newest_window(app);
+            app.wins.select(second);
+            app.handle(UserEvent::Ui(second, UiCommand::Navigate(SPLIT_D.into())));
+            let d = app.win().tabs.active();
+            let e = app.add_tab(SPLIT_E, crate::tabs::Placement::End);
+            app.split_with(e);
+            app.set_split_ratio(300);
+            remember("split-d", d.map_or(-1, |id| id as i64));
+            remember("split-e", e as i64);
+        }
+        1209 => {
+            let second = newest_window(app);
+            app.closed.clear();
+            app.close_window(second);
+            app.wins.select(WinId::FIRST);
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::Tab(crate::strip::TabKey::Reopen)));
+        }
+        1210 => {
+            let back = newest_window(app);
+            app.wins.select(back);
+            let ids = tab_order(app);
+            let urls: Vec<&str> = ids.iter().filter_map(|id| app.win().tabs.get(*id)).map(|t| t.address()).collect();
+            let pair = match ids[..] {
+                [d, e] => split_bounds(app, d, e, 300).and_then(|seen| {
+                    let held = split_on_screen(app, d, e) && app.win().tabs.active() == Some(d);
+                    if held { Ok(seen) } else { Err(app.win().tabs.to_json()) }
+                }),
+                _ => Err(app.win().tabs.to_json()),
+            };
+            check(
+                "split-reopened-window-brings-the-pair-back",
+                urls == [SPLIT_D, SPLIT_E] && pair.is_ok(),
+                format!("{urls:?} {pair:?}"),
+            );
+            app.close_window(back);
+            app.wins.select(WinId::FIRST);
+        }
+        1240..=1244 => split_panel_step(app, n),
+        _ => split_focus_step(app, n),
+    }
+}
+
+/// The steps about the keyboard going to the other pane without a press.
+fn split_focus_step(app: &mut App, n: u32) {
+    let (a, b) = (recalled_tab("split-a"), recalled_tab("split-b"));
+    let (e, w) = (recalled_tab("split-e"), recalled_tab("split-w"));
+    let has_focus = "String(document.hasFocus())";
+    let on_address = "String(document.hasFocus() && document.activeElement.id === 'address')";
+    // Something half typed, with part of it selected.
+    let type_draft = "(() => { const a = document.getElementById('address'); a.value = 'half typed'; \
+        a.setSelectionRange(2, 4); return String(document.hasFocus() && document.activeElement === a); })()";
+    let draft = "(() => { const a = document.getElementById('address'); \
+        return [a.value, a.selectionStart, a.selectionEnd].join('|'); })()";
+    match n {
+        1211 => {
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(SPLIT_A.into())));
+            let a = app.win().tabs.active();
+            let b = app.add_tab(SPLIT_B, crate::tabs::Placement::End);
+            app.split_with(b);
+            remember("split-a", a.map_or(-1, |id| id as i64));
+            remember("split-b", b as i64);
+        }
+        1212 | 1229 => app.focus_after_switch(),
+        1213 => split_had(app.view(a), "split-page-had", has_focus),
+        1214 => split_take_keyboard(app, b),
+        1215 => {
+            let had = recall("split-page-had") == 1;
+            split_real_take(app, "split-take-from-the-page-is-a-real-one", b, had);
+            let kept = app.win().tabs.active() == Some(a) && split_on_screen(app, a, b);
+            ui_eval(app, "split-focus-without-a-press-changes-nothing", SPLIT_JS, move |r| {
+                let drawn = field(&r, "active") == "0" && field(&r, "address").contains("split-a");
+                check("split-focus-without-a-press-changes-nothing", kept && drawn, &r);
+            });
+            let left = app.view(b).is_some_and(crate::native::has_keyboard);
+            quiet_eval(app.view(a), "split-keyboard-stays-with-the-active-page", has_focus, move |r| {
+                let seen = format!("the other page has it: {left}; the active page has it: {r}");
+                check("split-keyboard-stays-with-the-active-page", !left && r == "true", seen);
+            });
+            app.handle(UserEvent::Shortcut(Origin::Tab(b), Shortcut::CloseTab));
+            check(
+                "split-keys-typed-in-the-other-page-are-ignored",
+                app.win().tabs.len() == 2 && app.win().tabs.active() == Some(a),
+                app.win().tabs.to_json(),
+            );
+            app.handle(UserEvent::Shortcut(Origin::Tab(b), Shortcut::OtherPane));
+            check(
+                "split-other-pane-key-works-from-the-other-page",
+                app.win().tabs.active() == Some(b) && split_on_screen(app, a, b),
+                app.win().tabs.to_json(),
+            );
+            app.activate(a);
+        }
+        1216 => app.handle(UserEvent::Shortcut(here(app), Shortcut::FocusAddress)),
+        1217 => split_had(Some(&app.win().ui), "split-address-had", type_draft),
+        1218 => split_take_keyboard(app, b),
+        1219 => {
+            let had = recall("split-address-had") == 1;
+            split_real_take(app, "split-take-from-the-address-bar-is-a-real-one", b, had);
+            let kept = app.win().tabs.active() == Some(a);
+            quiet_eval(Some(&app.win().ui), "split-address-bar-keeps-the-keyboard", on_address, move |r| {
+                let good = kept && r == "true";
+                check("split-address-bar-keeps-the-keyboard", good, format!("{r}, tab kept: {kept}"));
+            });
+            quiet_eval(Some(&app.win().ui), "split-address-bar-keeps-what-was-typed", draft, |r| {
+                check("split-address-bar-keeps-what-was-typed", r == "half typed|2|4", &r);
+            });
+        }
+        1220 => {
+            // Asked with settings under which it is a question, so that
+            // nothing quits here whatever the run's settings are.
+            let (ask, startup) = (app.settings.value.confirm_close, app.settings.value.startup);
+            app.settings.value.confirm_close = true;
+            app.settings.value.startup = crate::settings::Startup::Blank;
+            crate::close_ask::request(app, crate::close_ask::Closing::Quit);
+            app.settings.value.confirm_close = ask;
+            app.settings.value.startup = startup;
+        }
+        1221 | 1224 => {
+            remember("split-overlay-had", i64::from(overlay_has_keyboard(app)));
+            split_take_keyboard(app, b);
+        }
+        1222 => {
+            let there = recall("split-overlay-had") == 1 && overlay_has_keyboard(app);
+            split_real_take(app, "split-take-from-the-question-is-a-real-one", b, there);
+            let up = overlay_shows(app, Mode::CloseAsk) && app.win().close_ask.is_some();
+            check(
+                "split-an-open-quit-question-stays-open",
+                up && !app.quit && app.win().tabs.active() == Some(a),
+                format!("up {up}, quit {}, mode {:?}", app.quit, app.win().overlay.mode),
+            );
+            crate::overlay::close(app);
+            app.focus_after_switch();
+        }
+        1223 => app.handle(UserEvent::Shortcut(here(app), Shortcut::Menu)),
+        1225 => {
+            let there = recall("split-overlay-had") == 1 && overlay_has_keyboard(app);
+            split_real_take(app, "split-take-from-the-menu-is-a-real-one", b, there);
+            check(
+                "split-an-open-menu-stays-open",
+                overlay_shows(app, Mode::Menu) && app.win().tabs.active() == Some(a),
+                format!("mode {:?}", app.win().overlay.mode),
+            );
+            crate::overlay::close(app);
+            app.focus_after_switch();
+        }
+        1226 => {
+            app.separate_split(a);
+            close_extra_tabs(app);
+            let e = app.add_tab(SPLIT_E, crate::tabs::Placement::End);
+            app.activate(e);
+            remember("split-e", e as i64);
+        }
+        // `evaluate_script` lends the gesture a popup needs.
+        1227 => page_js(app, &format!("window.__w = window.open('{SPLIT_W}')")),
+        1228 => {
+            let w = split_tab_at(app, SPLIT_W);
+            app.activate(a);
+            if let Some(w) = w {
+                app.split_with(w);
+            }
+            remember("split-w", w.map_or(-1, |id| id as i64));
+        }
+        1230 => split_had(app.view(a), "split-page-had", has_focus),
+        1231 => {
+            app.win_mut().tabs.forget_grabs(w);
+            // A third page, which opened the one beside, asks for the keyboard
+            // there without anyone's press.
+            quiet_eval(app.view(e), "split-opener-calls-focus", SPLIT_OPENER_FOCUS_JS, |r| {
+                check("split-opener-calls-focus", r == "called", &r);
+            });
+        }
+        1232 => {
+            let had = recall("split-page-had") == 1;
+            trace(&format!("the opener's focus(): hand-backs seen {}", app.win().tabs.grabs(w)));
+            let kept = app.win().tabs.active() == Some(a) && split_on_screen(app, a, w);
+            ui_eval(app, "split-opener-focus-changes-nothing", SPLIT_JS, move |r| {
+                let drawn = field(&r, "active") == "0" && field(&r, "address").contains("split-a");
+                check("split-opener-focus-changes-nothing", kept && drawn, &r);
+            });
+            let left = app.view(w).is_some_and(crate::native::has_keyboard);
+            quiet_eval(app.view(a), "split-opener-focus-takes-no-keys", has_focus, move |r| {
+                let seen = format!("had {had}; the window beside has it: {left}; the active page has it: {r}");
+                check("split-opener-focus-takes-no-keys", had && !left && r == "true", seen);
+            });
+        }
+        1233 => split_take_keyboard(app, w),
+        1234 | 1235 => {
+            if let Some(v) = app.view(w) {
+                let _ = v.focus();
+            }
+        }
+        1236 => {
+            // The three takes before this step, and nothing else.
+            let seen = app.win().tabs.grabs(w);
+            check(
+                "split-a-pane-that-keeps-taking-the-keyboard-is-separated",
+                app.win().tabs.split_of(a).is_none() && app.win().tabs.active() == Some(a) && seen >= 3,
+                format!("hand-backs seen {seen}; {}", app.win().tabs.to_json()),
+            );
+        }
+        1237 => {
+            check(
+                "split-separated-pane-leaves-the-active-page-alone",
+                only_active_visible(app) && laid_out_now(app),
+                app.win().tabs.to_json(),
+            );
+            // The tab is out of sight now.
+            let name = "split-opener-calls-focus-on-the-hidden-tab";
+            quiet_eval(app.view(e), name, SPLIT_OPENER_FOCUS_JS, move |r| check(name, r == "called", &r));
+        }
+        // `eval` lends the pane beside the gesture a popup needs: what a
+        // stray key in it would be.
+        1238 => {
+            let left = app.view(w).is_some_and(crate::native::has_keyboard);
+            quiet_eval(app.view(a), "split-a-hidden-tab-does-not-keep-the-keyboard", has_focus, move |r| {
+                let seen = format!("the hidden tab has it: {left}; the active page has it: {r}");
+                check("split-a-hidden-tab-does-not-keep-the-keyboard", !left && r == "true", seen);
+            });
+            app.close_tab(w, false);
+            app.split_with(e);
+            let js = format!("(() => {{ window.open('{SPLIT_BESIDE}'); return 'called'; }})()");
+            eval(app.view(e), "split-beside-calls-open", &js, |r| {
+                check("split-beside-calls-open", r == "called", &r);
+            });
+        }
+        1239 => {
+            let new = split_tab_at(app, SPLIT_BESIDE);
+            let behind = new.is_some() && app.win().tabs.active() == Some(a) && split_on_screen(app, a, e);
+            check("split-a-window-opened-beside-stays-behind", behind, app.win().tabs.to_json());
+            app.separate_split(a);
+            if let Some(new) = new {
+                app.close_tab(new, false);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The "Customize" panel beside a pair, with the new tab page in the right
+/// pane: where the panel would lie over it.
+fn split_panel_step(app: &mut App, n: u32) {
+    let (a, p) = (recalled_tab("split-a"), recalled_tab("split-p"));
+    match n {
+        1240 => {
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(SPLIT_A.into())));
+            let a = app.win().tabs.active();
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+            let p = app.win().tabs.active();
+            if let (Some(a), Some(p)) = (a, p) {
+                app.activate(a);
+                app.split_with(p);
+                app.activate(p);
+            }
+            remember("split-a", a.map_or(-1, i64::from));
+            remember("split-p", p.map_or(-1, i64::from));
+        }
+        1241 => {
+            let paired = split_on_screen(app, a, p) && app.win().tabs.active() == Some(p);
+            check("split-a-new-tab-page-can-be-a-half", paired, app.win().tabs.to_json());
+            ui_js(app, CZ_CLICK);
+        }
+        1242 => {
+            let alone = only_active_visible(app) && laid_out_now(app);
+            let kept = app.win().tabs.split_of(p).is_some() && app.win().tabs.active() == Some(p);
+            let docked = cz_docked(app);
+            ui_eval(app, "split-panel-leaves-the-new-tab-page-alone-beside-it", SPLIT_JS, move |r| {
+                let good = alone && kept && docked && field(&r, "on") == "false";
+                let seen = format!("alone {alone}, pair kept {kept}, docked {docked}; {r}");
+                check("split-panel-leaves-the-new-tab-page-alone-beside-it", good, seen);
+            });
+            // The half out of sight reaches for the keyboard.
+            split_take_keyboard(app, a);
+        }
+        1243 => {
+            let front = cz_front(app, n);
+            let up = overlay_shows(app, Mode::Customize) && app.win().tabs.active() == Some(p);
+            let left = app.view(a).is_some_and(crate::native::has_keyboard);
+            overlay_eval(app, "split-panel-keeps-the-keyboard-from-the-hidden-half", CZ_JS, move |r| {
+                let keys = !front || field(&r, "keyboard") == "true";
+                let seen = format!("up {up}, the hidden half has it: {left}, Taser in front {front}; {r}");
+                check("split-panel-keeps-the-keyboard-from-the-hidden-half", up && !left && keys, seen);
+            });
+            ui_js(app, CZ_CLICK);
+        }
+        1244 => {
+            let bounds = split_bounds(app, a, p, 500);
+            check("split-closing-the-panel-brings-both-pages-back", bounds.is_ok(), format!("{bounds:?}"));
+            // The finale closes two tabs.
+            app.separate_split(p);
+        }
+        _ => {}
+    }
+}
+
+// ---- Dragging on the bookmarks bar (suite `bookmarks-drag`) ----
+
+const DRAG_BOX: &str = "0 drag box";
+const DRAG_A: &str = "https://example.com/?drag=a";
+const DRAG_B: &str = "https://example.com/?drag=b";
+const DRAG_C: &str = "https://example.com/?drag=c";
+const DRAG_PAGE: &str = "https://example.com/?drag=page";
+const DRAG_LINK: &str = "https://example.org/?drag=link";
+
+/// Drag events of one made-up drag at a time, for the steps to send to the
+/// strip (`window.xbD`): no pointer of the system is moved.
+const DRAG_HELPERS: &str = "window.xbD = (() => { let dt = new DataTransfer(); \
+    const by = (t) => [...document.getElementById('bm-items').children].find((b) => b.textContent === t), \
+    fire = (el, type, part, more) => { const r = el.getBoundingClientRect(), \
+        e = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, \
+            clientX: r.left + r.width * part, ...more }); \
+        el.dispatchEvent(e); return e.defaultPrevented; }; \
+    return Object.freeze({ by, fire, mark: document.getElementById('bm-mark'), \
+        fresh: () => { dt = new DataTransfer(); }, data: (type, text) => dt.setData(type, text) }); })()";
+
+/// Where the suite's entries are on the bar, what it last read out, and the
+/// message line's text (empty while it is down).
+const DRAG_STRIP_JS: &str = "(() => { const items = [...document.getElementById('bm-items').children], \
+    at = (t) => items.findIndex((b) => b.textContent === t), now = document.activeElement; \
+    return 'box=' + at('0 drag box') + ';a=' + at('Drag A') + ';b=' + at('Drag B') \
+    + ';link=' + at('Dropped link') \
+    + ';page=' + items.findIndex((b) => b.title.endsWith('/?drag=page')) \
+    + ';mark=' + !document.getElementById('bm-mark').hidden \
+    + ';focus=' + (now?.closest('#bm-items') ? now.textContent : '') \
+    + ';said=' + document.getElementById('bm-bar-status').textContent \
+    + ';notice=' + (document.getElementById('fs-notice').hidden ? '' \
+        : document.getElementById('fs-notice-text').textContent); })()";
+
+fn drag_strip_js() -> String {
+    DRAG_STRIP_JS.to_string()
+}
+
+/// The strip's `said` is what moving "Drag B" reads out.
+fn drag_said_b(r: &str) -> bool {
+    field(r, "said").starts_with("Drag B")
+}
+
+/// The top level's order as `bookmark-folders.json` has it.
+fn drag_saved_order() -> Vec<String> {
+    crate::store::flush(Duration::from_secs(2));
+    let file = crate::store::data_dir().map(|d| d.join("bookmark-folders.json"));
+    let text = file.and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    let json: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    let order = json["order"].as_array().cloned().unwrap_or_default();
+    order.iter().filter_map(|k| k["f"].as_str().or_else(|| k["u"].as_str()).map(str::to_owned)).collect()
+}
+
+/// The titles and folders of the bookmarks of `url`.
+fn drag_bookmarked(app: &App, url: &str) -> Vec<(String, String)> {
+    let of = app.bookmarks.items().iter().filter(|b| b.url == url);
+    of.map(|b| (b.title.clone(), b.folder.join("/"))).collect()
+}
+
+fn bookmarks_drag_gate(n: u32) -> Option<Gate> {
+    use crate::settings::BookmarksBar;
+    let settled = || Gate::app(|_| answered());
+    let strip = |ok: fn(&str) -> bool| Gate::app(|_| answered()).and(in_ui(drag_strip_js, ok));
+    Some(match n {
+        1165 => Gate::app(|app| app.wins.len() == 1 && settings_gone(app) && idle(app) && answered()),
+        1166 => Gate::app(|app| {
+            let up = app.settings.value.bookmarks_bar == BookmarksBar::Always;
+            up && loaded(app, DRAG_PAGE) && answered()
+        })
+        .and(in_ui(drag_strip_js, |r| field(r, "box") == "0" && field(r, "a") == "1" && field(r, "b") == "2")),
+        1168 => strip(|r| field(r, "b") == "1" && drag_said_b(r)),
+        1171 => strip(|r| field(r, "a") == "-1" && field(r, "said").starts_with("Drag A")),
+        1174 => strip(|r| field(r, "link") == "1" && field(r, "said").starts_with("Dropped link")),
+        1176 => strip(|r| field(r, "notice") == crate::i18n::t("bookmarks.bar.not-added")),
+        1179 => strip(|r| field(r, "page") == "2"),
+        1181 => Gate::app(|app| overlay_shows(app, Mode::Bookmarks) && answered())
+            .and(in_overlay(bar_list_js, |r| field(r, "menu") == "true")),
+        1183 => Gate::app(|app| overlay_closed(app) && answered())
+            .and(in_ui(drag_strip_js, |r| field(r, "b") == "2" && drag_said_b(r))),
+        1167 | 1169 | 1170 | 1172 | 1173 | 1175 | 1177 | 1178 | 1180 | 1182 | 1184 => settled(),
+        _ => return None,
+    })
+}
+
+/// The drags are events made in the strip: what a real pointer gives it,
+/// across WebView2's webviews too, is for the manual checklist.
+fn bookmarks_drag_step(app: &mut App, n: u32) {
+    use crate::bookmarks::Folder;
+    use crate::settings::BookmarksBar;
+    app.wins.select(WinId::FIRST);
+    match n {
+        1165 => {
+            crate::overlay::close(app);
+            app.foreground = None;
+            close_extra_tabs(app);
+            let b = &mut app.bookmarks;
+            b.ensure_loaded();
+            let made = b.create_folder(&Folder::default(), DRAG_BOX);
+            b.add(DRAG_A, "Drag A");
+            b.add(DRAG_B, "Drag B");
+            // So that "Drag B" has a neighbour on the right to the end.
+            b.add(DRAG_C, "Drag C");
+            if !made.is_ok_and(|folder| b.bring_forward(&folder, &[DRAG_A, DRAG_B, DRAG_C])) {
+                log("INFO step 1165: the drag fixtures are not at the front of the bar");
+            }
+            crate::settings::set_bookmarks_bar(app, BookmarksBar::Always);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(DRAG_PAGE.into())));
+        }
+        1166 => {
+            ui_js(app, DRAG_HELPERS);
+            let js = "(() => { const d = window.xbD, a = d.by('Drag A'); d.fresh(); \
+                d.fire(d.by('Drag B'), 'dragstart', 0.5); const taken = d.fire(a, 'dragover', 0.1); \
+                const off = d.mark.getBoundingClientRect().left - a.getBoundingClientRect().left; \
+                return 'taken=' + taken + ';shown=' + !d.mark.hidden + ';at=' + (Math.abs(off) < 6); })()";
+            let draggable = "[...document.getElementById('bm-items').children, document.getElementById('site-info')]\
+                .every((el) => el.getAttribute('draggable') === 'true')";
+            ui_eval(app, "drag-items-and-page-icon-are-draggable", draggable, |r| {
+                check("drag-items-and-page-icon-are-draggable", r == "true", &r);
+            });
+            ui_eval(app, "drag-shows-where-it-lands", js, |r| {
+                let marked = field(&r, "taken") == "true" && field(&r, "shown") == "true" && field(&r, "at") == "true";
+                check("drag-shows-where-it-lands", marked, &r);
+            });
+        }
+        1167 => ui_js(
+            app,
+            "(() => { const d = window.xbD; d.fire(d.by('Drag A'), 'drop', 0.1); \
+             d.fire(d.by('Drag B'), 'dragend', 0.5); })()",
+        ),
+        1168 => {
+            ui_eval(app, "drag-reorders-the-bar", DRAG_STRIP_JS, |r| {
+                let moved = field(&r, "b") == "1" && field(&r, "a") == "2" && field(&r, "mark") == "false";
+                check("drag-reorders-the-bar", moved && drag_said_b(&r), &r);
+            });
+            let order = drag_saved_order();
+            let saved = order.iter().take(3).eq([DRAG_BOX, DRAG_B, DRAG_A]);
+            check("drag-order-is-saved", saved, format!("{order:?}"));
+        }
+        1169 => {
+            let js = "(() => { const d = window.xbD, box = d.by('0 drag box'); d.fresh(); \
+                d.fire(d.by('Drag A'), 'dragstart', 0.5); d.fire(box, 'dragover', 0.5); \
+                return 'folder=' + box.hasAttribute('data-drop') + ';line=' + !d.mark.hidden; })()";
+            ui_eval(app, "drag-over-a-folder-marks-it", js, |r| {
+                let marked = field(&r, "folder") == "true" && field(&r, "line") == "false";
+                check("drag-over-a-folder-marks-it", marked, &r);
+            });
+        }
+        1170 => ui_js(
+            app,
+            "(() => { const d = window.xbD; d.fire(d.by('0 drag box'), 'drop', 0.5); \
+             d.fire(d.by('Drag A'), 'dragend', 0.5); })()",
+        ),
+        1171 => {
+            let held = drag_bookmarked(app, DRAG_A);
+            let moved = held == [("Drag A".to_string(), DRAG_BOX.to_string())];
+            check("drag-into-a-folder-moves-it", moved, format!("{held:?}"));
+        }
+        1172 => {
+            let js = "(() => { const d = window.xbD, box = d.by('0 drag box'), b = d.by('Drag B'); d.fresh(); \
+                d.fire(b, 'dragstart', 0.5); d.fire(box, 'dragover', 0.1); const shown = !d.mark.hidden; \
+                d.fire(box, 'dragleave', 0.1, { relatedTarget: document.body }); const left = d.mark.hidden; \
+                d.fire(box, 'dragover', 0.1); const again = !d.mark.hidden; \
+                d.fire(b, 'dragend', 0.5); \
+                return 'shown=' + shown + ';left=' + left + ';again=' + again + ';ended=' + d.mark.hidden; })()";
+            ui_eval(app, "drag-cancelled-takes-the-mark-away", js, |r| {
+                let gone = ["shown", "left", "again", "ended"].iter().all(|k| field(&r, k) == "true");
+                check("drag-cancelled-takes-the-mark-away", gone, &r);
+            });
+        }
+        1173 => {
+            let js = format!(
+                "(() => {{ const d = window.xbD, b = d.by('Drag B'); d.fresh(); \
+                 d.data('text/uri-list', '{DRAG_LINK}'); \
+                 d.data('text/html', '<a href=\"{DRAG_LINK}\">Dropped <b>link</b></a>'); \
+                 d.fire(b, 'dragover', 0.1); d.fire(b, 'drop', 0.1); }})()"
+            );
+            ui_js(app, &js);
+        }
+        1174 => {
+            let held = drag_bookmarked(app, DRAG_LINK);
+            let added = held == [("Dropped link".to_string(), String::new())];
+            check("drag-a-link-onto-the-bar-bookmarks-it", added, format!("{held:?}"));
+        }
+        1175 => {
+            remember("drag-count", app.bookmarks.items().len() as i64);
+            ui_js(
+                app,
+                "(() => { const d = window.xbD, b = d.by('Drag B'); d.fresh(); \
+                 d.data('text/uri-list', 'javascript:alert(1)'); \
+                 d.fire(b, 'dragover', 0.1); d.fire(b, 'drop', 0.1); })()",
+            );
+        }
+        1176 => {
+            let count = app.bookmarks.items().len() as i64;
+            let refused = count == recall("drag-count");
+            check("drag-a-script-link-is-refused", refused, format!("{count} bookmarks"));
+            ui_eval(app, "drag-a-refusal-is-shown", DRAG_STRIP_JS, |r| {
+                let shown = field(&r, "notice") == crate::i18n::t("bookmarks.bar.not-added");
+                check("drag-a-refusal-is-shown", shown, &r);
+            });
+        }
+        1177 => {
+            let js = format!(
+                "(() => {{ const d = window.xbD, bar = document.getElementById('toolbar'); d.fresh(); \
+                 d.data('text/uri-list', '{DRAG_LINK}'); \
+                 const over = d.fire(bar, 'dragover', 0.5), drop = d.fire(bar, 'drop', 0.5), \
+                 field = d.fire(document.getElementById('address'), 'drop', 0.5); \
+                 return 'over=' + over + ';drop=' + drop + ';field=' + field; }})()"
+            );
+            ui_eval(app, "drag-elsewhere-on-the-strip-goes-nowhere", &js, |r| {
+                let stopped = field(&r, "over") == "true" && field(&r, "drop") == "true";
+                check("drag-elsewhere-on-the-strip-goes-nowhere", stopped && field(&r, "field") == "false", &r);
+            });
+        }
+        1178 => ui_js(
+            app,
+            "(() => { const d = window.xbD, icon = document.getElementById('site-info'), b = d.by('Drag B'); \
+             d.fresh(); d.fire(icon, 'dragstart', 0.5); d.fire(b, 'dragover', 0.1); d.fire(b, 'drop', 0.1); \
+             d.fire(icon, 'dragend', 0.5); })()",
+        ),
+        1179 => {
+            let held = drag_bookmarked(app, DRAG_PAGE);
+            let added = matches!(&held[..], [(title, folder)] if !title.is_empty() && folder.is_empty());
+            check("drag-the-page-icon-onto-the-bar-bookmarks-it", added, format!("{held:?}"));
+        }
+        1180 => ui_js(
+            app,
+            "window.xbD.by('Drag B').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))",
+        ),
+        1181 => overlay_eval(app, "drag-menu-offers-the-moves", BAR_LIST_JS, |r| {
+            let actions = field(&r, "actions");
+            check("drag-menu-offers-the-moves", actions == "otlgd", &r);
+        }),
+        1182 => overlay_js(app, "document.querySelector('#bm-menu [data-action=l]').click()"),
+        1183 => ui_eval(app, "drag-menu-move-left-keeps-the-focus", DRAG_STRIP_JS, |r| {
+            let moved = field(&r, "b") == "2" && field(&r, "page") == "3";
+            let told = field(&r, "focus") == "Drag B" && drag_said_b(&r);
+            check("drag-menu-move-left-keeps-the-focus", moved && told, &r);
+        }),
+        1184 => {
+            let order = drag_saved_order();
+            let kept = order.iter().take(4).eq([DRAG_BOX, DRAG_LINK, DRAG_B, DRAG_PAGE]);
+            check("drag-order-is-kept-in-the-file", kept, format!("{order:?}"));
+            crate::settings::set_bookmarks_bar(app, BookmarksBar::Never);
+        }
+        _ => {}
+    }
+}
+
+// ---- The WebRTC setting (suite `webrtc`) ----
+
+/// The choice the page has marked, and whether its hint has text. What the
+/// choice does needs a restart: the unit tests of `ui` check the arguments.
+const WEBRTC_JS: &str = "(() => { const c = document.querySelector('input[name=s-webrtc]:checked'); \
+    const h = document.getElementById('s-webrtc-hint'); \
+    return `checked=${c ? c.value : 'none'};hint=${!!h && h.textContent.length > 0}`; })()";
+
+/// `webrtc` as `settings.json` has it now.
+fn webrtc_on_disk() -> String {
+    crate::store::flush(Duration::from_secs(2));
+    let v: serde_json::Value = serde_json::from_str(&settings_file()).unwrap_or_default();
+    v["webrtc"].as_str().unwrap_or("none").to_string()
+}
+
+fn webrtc_gate(n: u32) -> Option<Gate> {
+    use crate::settings::{Section, WebRtc};
+    Some(match n {
+        1185 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        1186 => Gate::app(|app| settings_shows(app) && settings_section_is(app, Section::Privacy) && answered())
+            .and(in_settings(|| WEBRTC_JS.to_string(), |r| field(r, "checked") != "none")),
+        1187 => Gate::app(|app| app.settings.value.webrtc == WebRtc::HideLocal && answered()),
+        1188 => Gate::app(|app| app.settings.value.webrtc == WebRtc::ProxyOnly && answered()),
+        1189 => Gate::app(|app| app.settings.value.webrtc == WebRtc::Standard && answered()),
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+fn webrtc_step(app: &mut App, n: u32) {
+    use crate::settings::{Section, WebRtc};
+    app.wins.select(WinId::FIRST);
+    match n {
+        1185 => {
+            crate::overlay::close(app);
+            app.foreground = None;
+            close_settings(app);
+            close_extra_tabs(app);
+            crate::settings::open(app, Some(Section::Privacy));
+        }
+        1186 => {
+            settings_eval(app, "webrtc-is-standard-at-first", WEBRTC_JS, |r| {
+                let ok = field(&r, "checked") == "standard" && field(&r, "hint") == "true";
+                check("webrtc-is-standard-at-first", ok, &r);
+            });
+            settings_click(app, "input[name=s-webrtc][value=hide-local]");
+        }
+        1187 => {
+            let (held, disk) = (app.settings.value.webrtc, webrtc_on_disk());
+            let ok = held == WebRtc::HideLocal && disk == "hide-local";
+            check("webrtc-hide-local-is-saved", ok, format!("{held:?}, on disk {disk}"));
+            settings_click(app, "input[name=s-webrtc][value=proxy-only]");
+        }
+        1188 => {
+            let (held, disk) = (app.settings.value.webrtc, webrtc_on_disk());
+            let ok = held == WebRtc::ProxyOnly && disk == "proxy-only";
+            check("webrtc-proxy-only-is-saved", ok, format!("{held:?}, on disk {disk}"));
+            // Drawn anew from what Rust holds, not only as it was clicked.
+            crate::settings::open(app, Some(Section::Privacy));
+            settings_eval(app, "webrtc-choice-is-drawn", WEBRTC_JS, |r| {
+                check("webrtc-choice-is-drawn", field(&r, "checked") == "proxy-only", &r);
+            });
+            settings_click(app, "input[name=s-webrtc][value=standard]");
+        }
+        1189 => {
+            let disk = webrtc_on_disk();
+            check("webrtc-standard-is-saved-again", disk == "standard", format!("on disk {disk}"));
+            close_settings(app);
         }
         _ => {}
     }
@@ -28194,14 +29307,14 @@ fn identity_url() -> String {
 fn identity_gate(n: u32) -> Option<Gate> {
     Some(match n {
         // What the suite before left asked for has answered.
-        1165 => Gate::app(|_| answered()),
+        1245 => Gate::app(|_| answered()),
         // The page has loaded and its image has been asked for.
-        1166 => Gate::app(|app| {
+        1246 => Gate::app(|app| {
             loaded(app, "http://127.0.0.1:") && identity_sent().iter().any(|h| h.starts_with("/gpc-img "))
         }),
         // The frame and the worker have said what they read, and what the
         // frame names has been asked for.
-        1167 => Gate::app(|_| {
+        1247 => Gate::app(|_| {
             let sent = identity_sent();
             ["/id-frame-script ", "/id-frame-image "].iter().all(|t| sent.iter().any(|h| h.starts_with(t)))
         })
@@ -28210,18 +29323,18 @@ fn identity_gate(n: u32) -> Option<Gate> {
             |r| ["frame", "worker"].iter().all(|k| !matches!(field(r, k), "undefined" | "<missing>")),
         )),
         // The window's page has loaded and its image has been asked for.
-        1168 => Gate::app(|app| {
+        1248 => Gate::app(|app| {
             loaded(app, "http://localhost:") && identity_sent().iter().any(|h| h.starts_with("/id-window-image "))
         })
         .and(in_page(|| "String(window.xbframe)".to_string(), |r| r != "undefined")),
         // The new tab page has been written into the private window's tab.
-        1169 => Gate::app(|app| private_ready(app) && answered()).and(Script {
+        1249 => Gate::app(|app| private_ready(app) && answered()).and(Script {
             view: private_page_view,
             js: || PRIVATE_NEWTAB_JS.to_string(),
             ok: |r| r.starts_with("shown;"),
         }),
-        1170 => Gate::app(|app| private_window(app).is_some_and(|p| page_is_in(app, p, "/gpc", "Privacy"))),
-        1171 => Gate::app(|_| answered()),
+        1250 => Gate::app(|app| private_window(app).is_some_and(|p| page_is_in(app, p, "/gpc", "Privacy"))),
+        1251 => Gate::app(|_| answered()),
         // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
         _ => return None,
     })
@@ -28230,7 +29343,7 @@ fn identity_gate(n: u32) -> Option<Gate> {
 fn identity_step(app: &mut App, n: u32) {
     app.wins.select(WinId::FIRST);
     match n {
-        1165 => {
+        1245 => {
             crate::overlay::close(app);
             app.foreground = None;
             close_settings(app);
@@ -28239,7 +29352,7 @@ fn identity_step(app: &mut App, n: u32) {
             PRIVACY_IDENTITY.lock().unwrap().clear();
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(identity_url())));
         }
-        1166 => {
+        1246 => {
             let sent = identity_sent();
             check(
                 "identity-headers-name-taser-not-edge",
@@ -28250,7 +29363,7 @@ fn identity_step(app: &mut App, n: u32) {
             // Each is a DevTools target of its own, given the identity apart.
             page_js(app, IDENTITY_TARGETS_JS);
         }
-        1167 => {
+        1247 => {
             page_eval(app, "identity-seen-by-a-cross-site-frame", IDENTITY_TARGETS_SAID_JS, |r| {
                 check("identity-seen-by-a-cross-site-frame", field(&r, "frame") == "taser", &r);
             });
@@ -28272,7 +29385,7 @@ fn identity_step(app: &mut App, n: u32) {
             // WebView2 replaces what is in the webview it is given for it.
             page_js(app, "window.open(`http://localhost:${location.port}/id-window`, 'xbid', 'width=500,height=600')");
         }
-        1168 => {
+        1248 => {
             let sent: Vec<_> = identity_sent().into_iter().filter(|h| h.starts_with("/id-window")).collect();
             check(
                 "identity-headers-of-a-window-a-page-opens",
@@ -28290,18 +29403,18 @@ fn identity_step(app: &mut App, n: u32) {
             });
             app.handle(UserEvent::Shortcut(here(app), Shortcut::PrivateWindow));
         }
-        1169 => {
+        1249 => {
             if let Some(private) = private_window(app) {
                 app.handle(UserEvent::Ui(private, UiCommand::Navigate(identity_url())));
             }
         }
-        1170 => {
+        1250 => {
             let view = private_window(app).and_then(|p| view_in(app, p));
             eval(view, "identity-seen-in-a-private-tab", IDENTITY_JS, |r| {
                 check_identity("identity-seen-in-a-private-tab", &r);
             });
         }
-        1171 => {
+        1251 => {
             if let Some(private) = private_window(app) {
                 app.close_window(private);
                 app.wins.select(WinId::FIRST);
@@ -28365,6 +29478,32 @@ mod tests {
         }
     }
 
+    /// `run` hands every step to someone. An arm that stops short of its
+    /// suite's last step would leave the ones after it out without a word.
+    #[test]
+    fn every_step_is_dispatched() {
+        let source = include_str!("selftest.rs");
+        let (_, body) = source.split_once("\nfn run(app: &mut App, n: u32) {\n").expect("`run` is in this file");
+        let (body, _) = body.split_once("\n}\n").expect("`run` ends");
+        let number = |text: &str| match text {
+            "FINAL_STEP" => FINAL_STEP,
+            _ => text.parse().unwrap_or_else(|_| panic!("an arm of `run` this test cannot read: {text:?}")),
+        };
+        let mut dispatched = vec![false; FINAL_STEP as usize + 1];
+        // The arms of `run`'s `match` are two levels in.
+        let arms = body.lines().filter_map(|l| l.strip_prefix("        ")).filter(|l| !l.starts_with([' ', '}', '/']));
+        for (patterns, _) in arms.filter_map(|arm| arm.split_once(" => ")) {
+            for pattern in patterns.split(" | ").filter(|p| *p != "_") {
+                let (first, last) = pattern.split_once("..=").unwrap_or((pattern, pattern));
+                for n in number(first)..=number(last) {
+                    dispatched[n as usize] = true;
+                }
+            }
+        }
+        let missed: Vec<usize> = (0..dispatched.len()).filter(|&n| !dispatched[n]).collect();
+        assert_eq!(missed, [0usize; 0], "steps no arm of `run` takes");
+    }
+
     /// The three are sent as steps but are not: they must not be a step
     /// number, nor each other (`step` tells them apart by value).
     #[test]
@@ -28416,6 +29555,8 @@ mod tests {
                 "bookmarks-bar",
                 "toolbar-buttons",
                 "customize",
+                "bookmarks-drag",
+                "split-view",
             ]
         );
     }
@@ -28485,7 +29626,7 @@ mod tests {
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
         let plan = plan_for(&parse_suites(Some("identity,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1165..=FINAL_STEP).collect();
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1245..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

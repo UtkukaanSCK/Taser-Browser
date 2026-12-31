@@ -2,14 +2,22 @@
 //! folders of the top level, in the list's order (`folders::lines`). Rust
 //! decides what is on it and `ui/js/bar.js` draws it. A folder and the
 //! overflow button open the bookmarks list on a part of the tree (`Scope`), a
-//! right click the item's menu (`View::BarMenu`).
+//! right click the item's menu (`View::BarMenu`). Dragging on it, dropping a
+//! page or a link on it and the menu's "Move left" and "Move right" change
+//! what is on it (`arrange`).
 
-use super::folders::{self, Focus, Form, Line, Pick};
-use super::{Bookmarks, CLICK_WINDOW, Folder, PRESS_WINDOW, Row, View, finish, open_link, show_list, showing};
+use super::arrange::{Dest, DropError, Dropped};
+use super::folders::{self, Focus, FolderError, Form, Line, Pick};
+use super::{
+    Bookmarks, CLICK_WINDOW, Folder, MAX_TITLE_ARG, PRESS_WINDOW, Row, View, finish, open_link, page_key, page_title,
+    show_list, showing,
+};
 use crate::app::App;
 use crate::overlay::{self, Mode, Opener, win_size};
 use crate::settings::BookmarksBar;
 use crate::top_rows::TopRows;
+use crate::url::MAX_URL_LEN;
+use crate::{i18n, page_tools};
 use serde::Serialize;
 use std::collections::HashSet;
 use std::time::Instant;
@@ -184,6 +192,8 @@ pub enum Action {
     /// A new folder in this one.
     NewIn,
     Rename,
+    MoveLeft,
+    MoveRight,
 }
 
 impl Action {
@@ -194,7 +204,30 @@ impl Action {
             "d" => Some(Self::Delete),
             "n" => Some(Self::NewIn),
             "r" => Some(Self::Rename),
+            "l" => Some(Self::MoveLeft),
+            "g" => Some(Self::MoveRight),
             _ => None,
+        }
+    }
+}
+
+/// Where on the bar something is dropped, by the places of the items the strip
+/// was drawn with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spot {
+    /// `b<n>`: in front of the item at `n`; the place past the last one is
+    /// after it.
+    Before(usize),
+    /// `i<n>`: into the folder at `n`.
+    Into(usize),
+}
+
+impl Spot {
+    fn parse(code: &str) -> Option<Self> {
+        let at = |n: &str| n.parse::<usize>().ok();
+        match code.strip_prefix('b') {
+            Some(n) => at(n).filter(|&n| n <= MAX_BAR).map(Self::Before),
+            None => at(code.strip_prefix('i')?).filter(|&n| n < MAX_BAR).map(Self::Into),
         }
     }
 }
@@ -202,7 +235,7 @@ impl Action {
 /// What the pages may ask about the bar (`bm-bar-…`). `serial` names the
 /// items the strip was drawn with (`Do`: the menu); `x`: the left edge of the
 /// button, in the strip's CSS px.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BarCmd {
     /// A bookmark; `tab`: in a new tab.
     Open { serial: u32, i: usize, tab: bool },
@@ -216,6 +249,15 @@ pub enum BarCmd {
     Press(Target),
     /// A choice of the menu.
     Do { serial: u32, action: Action },
+    /// The item at `from` dragged elsewhere on the bar.
+    Move { serial: u32, from: usize, to: Spot },
+    /// The address bar's page icon dropped on the bar.
+    Page { serial: u32, to: Spot },
+    /// A link dropped on the bar. Its address and title are whatever a page
+    /// put in the drag: untrusted.
+    Link { serial: u32, to: Spot, url: String, title: String },
+    /// A link with an address over `MAX_URL_LEN`: only said to be refused.
+    LongLink,
 }
 
 impl BarCmd {
@@ -230,8 +272,22 @@ impl BarCmd {
         }
         let (serial, rest) = arg?.split_once(':')?;
         let serial = serial.parse::<u32>().ok()?;
-        if name == "bm-bar-do" {
-            return Some(Self::Do { serial, action: Action::parse(rest)? });
+        match name {
+            "bm-bar-do" => return Some(Self::Do { serial, action: Action::parse(rest)? }),
+            "bm-bar-page" => return Some(Self::Page { serial, to: Spot::parse(rest)? }),
+            "bm-bar-link" => {
+                let (to, dropped) = rest.split_once(':')?;
+                let (url, title) = dropped.split_once('\n')?;
+                let to = Spot::parse(to)?;
+                if url.len() > MAX_URL_LEN {
+                    return Some(Self::LongLink);
+                }
+                if title.len() > MAX_TITLE_ARG {
+                    return None;
+                }
+                return Some(Self::Link { serial, to, url: url.into(), title: title.into() });
+            }
+            _ => {}
         }
         let (i, last) = rest.split_once(':')?;
         let i = index(i)?;
@@ -248,6 +304,7 @@ impl BarCmd {
             "bm-bar-folder" => Self::Folder { serial, i, x: x()? },
             "bm-bar-more" => Self::More { serial, first: i, x: x()? },
             "bm-bar-menu" => Self::Menu { serial, i, x: x()? },
+            "bm-bar-move" => Self::Move { serial, from: i, to: Spot::parse(last)? },
             _ => return None,
         })
     }
@@ -274,6 +331,16 @@ pub(super) fn on_command(app: &mut App, cmd: BarCmd) {
         BarCmd::Menu { serial, i, x } => open_menu(app, serial, i, x),
         BarCmd::Press(target) => press(app, target),
         BarCmd::Do { serial, action } => act(app, serial, action),
+        BarCmd::Move { serial, from, to } => drag(app, serial, from, to),
+        BarCmd::Page { serial, to } => match page_key(app) {
+            Some(url) => {
+                let title = page_title(app);
+                drop_on(app, serial, to, &url, &title);
+            }
+            None => refuse(app, Refused::NotAdded),
+        },
+        BarCmd::Link { serial, to, url, title } => drop_on(app, serial, to, &url, &title),
+        BarCmd::LongLink => refuse(app, Refused::NotAdded),
     }
 }
 
@@ -286,6 +353,125 @@ fn drawn(app: &App, serial: u32) -> Option<&[Pick]> {
 
 fn item(app: &App, serial: u32, i: usize) -> Option<Pick> {
     drawn(app, serial)?.get(i).cloned()
+}
+
+// ----------------------------------------------------------------- moves
+
+/// What `spot` names among the items the strip was drawn with.
+fn dest(shown: &[Pick], spot: Spot) -> Option<Dest> {
+    match spot {
+        Spot::Into(i) => match shown.get(i)? {
+            Pick::Folder(path) => Some(Dest::Into(path.clone())),
+            Pick::Link(_) => None,
+        },
+        Spot::Before(i) => match shown.get(i) {
+            Some(pick) => Some(Dest::Before(pick.clone())),
+            None => (i == shown.len()).then(|| shown.last().map_or(Dest::End, |p| Dest::After(p.clone()))),
+        },
+    }
+}
+
+/// What became of a move or a drop, for the strip to read out.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+#[serde(tag = "k", rename_all = "kebab-case")]
+enum Said {
+    Moved { name: String, n: usize, total: usize },
+    MovedInto { name: String, folder: String },
+    Added { name: String },
+    AddedInto { name: String, folder: String },
+}
+
+/// Why a move or a drop did nothing. It is shown in the strip's message line,
+/// so it has no name in it that a page or an imported file chose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Refused {
+    /// The folder has a folder of that name already.
+    Taken,
+    /// The folder is too deep.
+    NotMoved,
+    /// Not a web address that can be kept.
+    NotAdded,
+    Full,
+}
+
+impl Refused {
+    fn text(self) -> &'static str {
+        match self {
+            Self::Taken => i18n::t("bookmarks.bar.taken"),
+            Self::NotMoved => i18n::t("bookmarks.bar.not-moved"),
+            Self::NotAdded => i18n::t("bookmarks.bar.not-added"),
+            Self::Full => i18n::t("bookmarks.bar.full"),
+        }
+    }
+}
+
+fn refuse(app: &mut App, why: Refused) {
+    page_tools::say(app, why.text());
+}
+
+/// Draws the change, then has the strip read out what happened; `at`: the item
+/// the keyboard goes to.
+fn say(app: &mut App, said: &Said, at: Option<usize>) {
+    sync(app);
+    let Ok(json) = serde_json::to_string(said) else { return };
+    let at = at.map_or_else(|| "null".to_owned(), |i| i.to_string());
+    let _ = app.win().ui.evaluate_script(&format!("xbBar.said({json},{at})"));
+}
+
+/// An item dragged along the bar, or into one of its folders.
+fn drag(app: &mut App, serial: u32, from: usize, to: Spot) {
+    let named = drawn(app, serial).and_then(|shown| Some((shown.get(from)?.clone(), dest(shown, to)?)));
+    let Some((what, to)) = named else { return };
+    let name = app.bookmarks.entry_name(&what);
+    let said = match (app.bookmarks.move_entry(&what, &to), to) {
+        (Ok(false), _) => return,
+        (Ok(true), Dest::Into(folder)) => {
+            Said::MovedInto { name, folder: app.bookmarks.entry_name(&Pick::Folder(folder)) }
+        }
+        (Ok(true), Dest::Before(_) | Dest::After(_) | Dest::End) => {
+            let Some((at, total)) = app.bookmarks.place_of(&what) else { return };
+            Said::Moved { name, n: at + 1, total }
+        }
+        (Err(FolderError::Taken), _) => return refuse(app, Refused::Taken),
+        (Err(FolderError::Full), _) => return refuse(app, Refused::Full),
+        (Err(FolderError::Empty | FolderError::Deep), _) => return refuse(app, Refused::NotMoved),
+    };
+    say(app, &said, None);
+}
+
+/// A page or a link dropped on the bar.
+fn drop_on(app: &mut App, serial: u32, to: Spot, url: &str, title: &str) {
+    let Some(to) = drawn(app, serial).and_then(|shown| dest(shown, to)) else { return };
+    let said = match app.bookmarks.drop_link(url, title, &to) {
+        Err(DropError::NotKept) => return refuse(app, Refused::NotAdded),
+        Err(DropError::Full) => return refuse(app, Refused::Full),
+        Ok(Dropped { url, new }) => {
+            let what = Pick::Link(url);
+            let name = app.bookmarks.entry_name(&what);
+            match to {
+                Dest::Into(folder) => {
+                    let folder = app.bookmarks.entry_name(&Pick::Folder(folder));
+                    if new { Said::AddedInto { name, folder } } else { Said::MovedInto { name, folder } }
+                }
+                Dest::Before(_) | Dest::After(_) | Dest::End => match app.bookmarks.place_of(&what) {
+                    Some((at, total)) if !new => Said::Moved { name, n: at + 1, total },
+                    Some(_) | None => Said::Added { name },
+                },
+            }
+        }
+    };
+    say(app, &said, None);
+}
+
+/// The menu's "Move left" and "Move right": the keyboard goes with the item.
+fn step(app: &mut App, what: &Pick, right: bool) {
+    let name = app.bookmarks.entry_name(what);
+    let moved = app.bookmarks.step(what, right);
+    overlay::close(app);
+    app.focus_strip();
+    if let Some((at, total)) = moved {
+        say(app, &Said::Moved { name, n: at + 1, total }, Some(at));
+    }
 }
 
 /// Ctrl+Shift+B: hides the bar where it shows, else shows it everywhere.
@@ -332,7 +518,8 @@ fn sync_items(app: &mut App) {
         return;
     }
     let b = &app.bookmarks;
-    let (mut lines, total) = folders::lines(b.folders.paths(), &b.file.items, &HashSet::new(), None, &[]);
+    let (mut lines, total) =
+        folders::lines(b.folders.paths(), &b.file.items, b.folders.order(), &HashSet::new(), None, &[]);
     lines.truncate(MAX_BAR);
     let icons: Vec<Option<String>> = lines
         .iter()
@@ -447,6 +634,9 @@ struct MenuView<'a> {
     folder: bool,
     /// A folder with nothing in it: it is deleted without the list's question.
     empty: bool,
+    /// There is a neighbour to move past on that side.
+    left: bool,
+    right: bool,
 }
 
 fn open_menu(app: &mut App, serial: u32, i: usize, x: u16) {
@@ -454,22 +644,21 @@ fn open_menu(app: &mut App, serial: u32, i: usize, x: u16) {
     let b = &mut app.bookmarks;
     b.ensure_loaded();
     let serial = b.serial.wrapping_add(1);
-    let (name, folder, empty) = match &pick {
-        Pick::Link(url) => {
-            let title = b.title_of(url);
-            (if title.is_empty() { url.as_str() } else { title }, false, false)
-        }
-        Pick::Folder(path) => (path.last().map_or("", String::as_str), true, b.is_empty_folder(path)),
+    let (folder, empty) = match &pick {
+        Pick::Link(_) => (false, false),
+        Pick::Folder(path) => (true, b.is_empty_folder(path)),
     };
-    let Ok(json) = serde_json::to_string(&MenuView { serial, name, folder, empty }) else { return };
+    let (left, right) = b.neighbours(&pick);
+    let name = &b.entry_name(&pick);
+    let Ok(json) = serde_json::to_string(&MenuView { serial, name, folder, empty, left, right }) else { return };
     b.serial = serial;
     b.view = View::BarMenu;
     b.editing = None;
     b.popups.menu = Some(Menu { pick, i, x });
     // A bookmark: Open, in a new tab, Delete; a folder: Open, New folder,
-    // Rename, Delete.
-    let rows = if folder { 4.0 } else { 3.0 };
-    let bounds = hang(win_size(app), x, MENU_W, rows * MENU_ROW_H + MENU_PAD, app.top_rows());
+    // Rename, Delete; and the moves it has.
+    let rows: u8 = if folder { 4 } else { 3 } + u8::from(left) + u8::from(right);
+    let bounds = hang(win_size(app), x, MENU_W, f64::from(rows) * MENU_ROW_H + MENU_PAD, app.top_rows());
     if app.win().overlay.mode != Mode::Bookmarks {
         overlay::close(app);
     }
@@ -507,6 +696,8 @@ fn act(app: &mut App, serial: u32, action: Action) {
         }
         (Pick::Folder(path), Action::NewIn) => ask_in_list(app, Form::New(path)),
         (Pick::Folder(path), Action::Rename) => ask_in_list(app, Form::Rename(path)),
+        (pick, Action::MoveLeft) => step(app, &pick, false),
+        (pick, Action::MoveRight) => step(app, &pick, true),
         // The page offers none of these.
         (Pick::Link(_), Action::NewIn | Action::Rename) | (Pick::Folder(_), Action::NewTab) => {}
     }
@@ -520,6 +711,17 @@ fn ask_in_list(app: &mut App, form: Form) {
 }
 
 impl Bookmarks {
+    /// What the bar's menu and its announcements call an entry.
+    fn entry_name(&self, what: &Pick) -> String {
+        match what {
+            Pick::Link(url) => {
+                let title = self.title_of(url);
+                if title.is_empty() { url.clone() } else { title.to_owned() }
+            }
+            Pick::Folder(path) => path.last().cloned().unwrap_or_default(),
+        }
+    }
+
     /// Asks `form` over the tree, with its folder's row in view (a new
     /// folder's parent open).
     fn ask_in_tree(&mut self, form: Form) {
@@ -585,7 +787,7 @@ mod tests {
 
     #[test]
     fn the_bar_commands_are_closed_and_bounded() {
-        use BarCmd::{Do, Folder, Menu, More, Open, Press};
+        use BarCmd::{Do, Folder, Link, Menu, More, Move, Open, Page, Press};
         for (name, arg, cmd) in [
             ("bm-bar-open", Some("7:0:s"), Open { serial: 7, i: 0, tab: false }),
             ("bm-bar-open", Some("7:99:t"), Open { serial: 7, i: 99, tab: true }),
@@ -599,6 +801,21 @@ mod tests {
             ("bm-bar-do", Some("9:d"), Do { serial: 9, action: Action::Delete }),
             ("bm-bar-do", Some("9:n"), Do { serial: 9, action: Action::NewIn }),
             ("bm-bar-do", Some("9:r"), Do { serial: 9, action: Action::Rename }),
+            ("bm-bar-do", Some("9:l"), Do { serial: 9, action: Action::MoveLeft }),
+            ("bm-bar-do", Some("9:g"), Do { serial: 9, action: Action::MoveRight }),
+            ("bm-bar-move", Some("2:0:b100"), Move { serial: 2, from: 0, to: Spot::Before(100) }),
+            ("bm-bar-move", Some("2:5:i99"), Move { serial: 2, from: 5, to: Spot::Into(99) }),
+            ("bm-bar-page", Some("2:b0"), Page { serial: 2, to: Spot::Before(0) }),
+            (
+                "bm-bar-link",
+                Some("2:i3:https://a.example/x:y\nTitle: one\ntwo"),
+                Link {
+                    serial: 2,
+                    to: Spot::Into(3),
+                    url: "https://a.example/x:y".into(),
+                    title: "Title: one\ntwo".into(),
+                },
+            ),
         ] {
             assert_eq!(parse(name, arg), Some(cmd), "{name} {arg:?}");
         }
@@ -620,12 +837,47 @@ mod tests {
             ("bm-bar-do", Some("1:x")),
             ("bm-bar-do", Some("1:o:1")),
             ("bm-bar-show", Some("1:0:0")),
+            ("bm-bar-move", Some("1:0")),
+            ("bm-bar-move", Some("1:101:b0")),
+            ("bm-bar-move", Some("1:0:b101")),
+            ("bm-bar-move", Some("1:0:i100")),
+            ("bm-bar-move", Some("1:0:b-1")),
+            ("bm-bar-move", Some("1:0:x0")),
+            ("bm-bar-move", Some("1:0:")),
+            ("bm-bar-move", Some("1:0:b0:b1")),
+            ("bm-bar-page", Some("1")),
+            ("bm-bar-page", Some("1:0")),
+            ("bm-bar-page", Some("1:b0:https://a.example/")),
+            ("bm-bar-link", Some("1:b0")),
+            ("bm-bar-link", Some("1:b0:https://a.example/")),
+            ("bm-bar-link", Some("1:z:https://a.example/\n")),
         ] {
             assert_eq!(BookmarkCmd::parse(name, arg), None, "{name} {arg:?}");
         }
-        for name in ["bm-bar-open", "bm-bar-folder", "bm-bar-more", "bm-bar-menu", "bm-bar-press", "bm-bar-do"] {
-            assert!(BookmarkCmd::NAMES.contains(&name), "{name}");
+        let long = |url: usize, title: usize| format!("1:b0:{}\n{}", "u".repeat(url), "t".repeat(title));
+        assert!(BookmarkCmd::parse("bm-bar-link", Some(&long(MAX_URL_LEN, MAX_TITLE_ARG))).is_some());
+        // An address too long is not passed on, only said to be refused.
+        let over = BookmarkCmd::parse("bm-bar-link", Some(&long(MAX_URL_LEN + 1, 0)));
+        assert_eq!(over, Some(BookmarkCmd::Bar(BarCmd::LongLink)));
+        assert_eq!(BookmarkCmd::parse("bm-bar-link", Some(&long(1, MAX_TITLE_ARG + 1))), None);
+        let names = ["open", "folder", "more", "menu", "press", "do", "move", "page", "link"];
+        for name in names.map(|n| format!("bm-bar-{n}")) {
+            assert!(BookmarkCmd::NAMES.contains(&name.as_str()), "{name}");
         }
+    }
+
+    #[test]
+    fn a_spot_names_what_the_strip_was_drawn_with() {
+        let folder: Folder = vec!["A".to_string()].into();
+        let link = Pick::Link("https://a.example/".into());
+        let shown = [Pick::Folder(folder.clone()), link.clone()];
+        assert_eq!(dest(&shown, Spot::Before(0)), Some(Dest::Before(shown[0].clone())));
+        assert_eq!(dest(&shown, Spot::Before(2)), Some(Dest::After(link)));
+        assert_eq!(dest(&shown, Spot::Before(3)), None);
+        assert_eq!(dest(&shown, Spot::Into(0)), Some(Dest::Into(folder)));
+        assert_eq!(dest(&shown, Spot::Into(1)), None, "a bookmark holds nothing");
+        assert_eq!(dest(&shown, Spot::Into(2)), None);
+        assert_eq!(dest(&[], Spot::Before(0)), Some(Dest::End));
     }
 
     #[test]
@@ -675,7 +927,7 @@ mod tests {
     fn a_folder_of_the_bar_lists_what_is_in_it() {
         let b = tree("bm-bar-entries");
         let a: Folder = vec!["A".to_string()].into();
-        let (lines, total) = folders::lines(b.folders.paths(), b.items(), &HashSet::new(), None, &a);
+        let (lines, total) = folders::lines(b.folders.paths(), b.items(), &[], &HashSet::new(), None, &a);
         assert_eq!(names(&lines), ["A/B", "https://in.example/"]);
         assert_eq!(total, 2);
     }
@@ -684,7 +936,7 @@ mod tests {
     fn the_overflow_list_leaves_out_what_the_bar_shows() {
         let b = tree("bm-bar-overflow");
         let open = HashSet::from([Folder::from(vec!["A".to_string()])]);
-        let (mut lines, mut total) = folders::lines(b.folders.paths(), b.items(), &open, None, &[]);
+        let (mut lines, mut total) = folders::lines(b.folders.paths(), b.items(), &[], &open, None, &[]);
         assert_eq!(
             names(&lines),
             ["A", "A/B", "https://in.example/", "C", "https://new.example/", "https://old.example/"]

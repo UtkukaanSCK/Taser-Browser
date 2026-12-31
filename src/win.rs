@@ -18,10 +18,11 @@ use crate::page_tools::Fullscreen;
 use crate::popup::Popup;
 use crate::session::WindowState;
 use crate::site_info::SiteInfo;
-use crate::tabs::{Tab, TabId, Tabs};
+use crate::tabs::{Split, Tab, TabId, Tabs};
 use crate::toolbar::Toolbar;
 use crate::top_rows::TopRows;
 use crate::wallpaper::Backdrop;
+use std::cell::Cell;
 use tao::window::Window;
 use wry::WebView;
 
@@ -121,10 +122,23 @@ pub struct Win {
     pub ui_ready: bool,
     /// Tab shown right now (may lag `tabs.active()` until `sync_visibility`).
     pub shown: Option<TabId>,
+    /// The pair on screen with it, as last laid out (`split_view`).
+    pub panes: Option<Split>,
+    /// What the UI page was last told of the panes; None after it loads
+    /// (`App::send_split`).
+    pub split_sent: Option<Option<crate::split_view::Drawn>>,
     /// Views still visible behind the shown one; hidden by `flush`.
     pub to_hide: Vec<TabId>,
     /// Keyboard focus follows a tab switch at the end of the pass (`flush`).
     pub focus_pending: bool,
+    /// Where a keyboard taken without a press goes back to: the view that
+    /// last had it by right (`split_view`). Set where Taser moves the focus
+    /// itself (`App::focus_strip`, `App::focus_view`), as the focus event
+    /// that says so can come after a page's `focus()`.
+    pub keyboard: Cell<crate::split_view::KeyboardIn>,
+    /// When the keyboard was last put back into the overlay: the blur it then
+    /// reports closes nothing (`App::blur_from_a_grab`).
+    pub grab_blur: Option<std::time::Instant>,
     /// What the strip's star was last told: (can bookmark this page, it is
     /// bookmarked); None after the strip loads (see `bookmarks`).
     pub star_sent: Option<(bool, bool)>,
@@ -190,8 +204,12 @@ impl Win {
             dirty: true,
             ui_ready: false,
             shown: None,
+            panes: None,
+            split_sent: None,
             to_hide: Vec::new(),
             focus_pending: false,
+            keyboard: Default::default(),
+            grab_blur: None,
             star_sent: None,
             side_sent: None,
             laid_rows: None,

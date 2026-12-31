@@ -10,7 +10,7 @@ use crate::native::{self, Proxy};
 use crate::page_tools;
 use crate::settings::BookmarksBar;
 use crate::strip::{self, ClosedTabs};
-use crate::tabs::{Placement, Rest, TabId, TabIds};
+use crate::tabs::{Placement, Rest, Split, TabId, TabIds};
 use crate::top_rows::TopRows;
 use crate::ui;
 use crate::url::{self, Resolved};
@@ -103,6 +103,15 @@ pub enum UserEvent {
     NewTabPicture(crate::newtab_look::PictureEvent),
     /// From a content webview's policy hooks (see `policy`). Untrusted.
     Policy(TabId, crate::policy::Event),
+    /// The keyboard went into the page or reader view of this tab. That alone
+    /// never changes the active tab (`App::on_view_focused`).
+    ViewFocused(TabId),
+    /// A mouse button, a finger or a pen went down in a view of this tab.
+    ViewPressed(TabId),
+    /// The keyboard went into this window's strip.
+    StripFocused(WinId),
+    /// The keyboard went into this window's overlay.
+    OverlayFocused(WinId),
     /// A tab's reader view: its extraction has answered, or its page said
     /// something (see `reader`; already origin-checked and parsed).
     Reader(TabId, crate::reader::Event),
@@ -174,13 +183,17 @@ fn route(event: &UserEvent) -> Route {
         | UserEvent::NoticeTimeout(win, _)
         | UserEvent::Pip(win, _)
         | UserEvent::Screenshot(win, _)
-        | UserEvent::NavHistory(win, _) => Route::Win(*win),
+        | UserEvent::NavHistory(win, _)
+        | UserEvent::StripFocused(win)
+        | UserEvent::OverlayFocused(win) => Route::Win(*win),
         UserEvent::Shortcut(o, _) | UserEvent::KeyCaptured(o, _) | UserEvent::ProcessFailed { origin: o, .. } => {
             origin(o)
         }
         UserEvent::Page(tab, _)
         | UserEvent::SettingsPage(tab, _)
         | UserEvent::Reader(tab, _)
+        | UserEvent::ViewFocused(tab)
+        | UserEvent::ViewPressed(tab)
         | UserEvent::Policy(tab, _)
         | UserEvent::OpenTab { opener: tab, .. } => Route::Tab(*tab),
         UserEvent::Extension(_) | UserEvent::Store(_) | UserEvent::StoreInstalled { .. } => Route::Store,
@@ -438,27 +451,28 @@ impl App {
                 &window,
                 context,
                 #[cfg(windows)]
-                None,
+                ui::Environment::New(settings.value.webrtc),
                 &proxy,
                 WinId::FIRST,
                 // No tab yet: a bar for the new tab page only comes with the
                 // first pass (`sync_rows`).
                 ui_rect(
                     size,
-                    side,
+                    side > 0.0,
                     TopRows::of(settings.value.density, settings.value.bookmarks_bar == BookmarksBar::Always),
                 ),
                 background(window.theme()),
             )
         };
         // Right after a previous instance exits, its WebView2 browser
-        // processes may still hold the profile for a moment (ERROR_BUSY).
-        // Retry briefly instead of failing to start.
+        // processes may still hold the profile for a moment (ERROR_BUSY), or
+        // still run with the arguments of before a change of the WebRTC
+        // setting (ERROR_INVALID_STATE). Retry instead of failing to start.
         let mut ui = build(&mut context);
         let mut tries = 0;
         // (After a crash / hard kill the lock lasts ~30 s; then main() shows
         // an explanatory dialog rather than a blank window.)
-        while tries < 25 && ui.as_ref().is_err_and(|e| native::profile_busy(e).is_some()) {
+        while ui.as_ref().is_err_and(|e| native::profile_busy(e).is_some_and(|busy| tries < busy.tries())) {
             tries += 1;
             native::destroy_children(&window);
             std::thread::sleep(std::time::Duration::from_millis(100));
@@ -474,6 +488,7 @@ impl App {
         #[cfg(windows)]
         {
             native::attach_accelerators(&ui, Origin::Win(WinId::FIRST), &proxy)?;
+            native::attach_focus(&ui, || UserEvent::StripFocused(WinId::FIRST), &proxy)?;
             native::attach_process_failed(&ui, Origin::Win(WinId::FIRST), &proxy)?;
         }
         #[cfg(windows)]
@@ -624,16 +639,17 @@ impl App {
             &window,
             &mut self.context,
             #[cfg(windows)]
-            Some(&self.environment),
+            ui::Environment::Shared(&self.environment),
             &self.proxy,
             id,
-            ui_rect(size, side, rows),
+            ui_rect(size, side > 0.0, rows),
             background(window.theme()),
         )?;
         crate::settings::give_appearance(&ui);
         #[cfg(windows)]
         {
             native::attach_accelerators(&ui, Origin::Win(id), &self.proxy)?;
+            native::attach_focus(&ui, move || UserEvent::StripFocused(id), &self.proxy)?;
             native::attach_process_failed(&ui, Origin::Win(id), &self.proxy)?;
         }
         let mut win = Win::new(window, ui);
@@ -840,7 +856,7 @@ impl App {
         }
     }
 
-    fn size(&self) -> LogicalSize<f64> {
+    pub(crate) fn size(&self) -> LogicalSize<f64> {
         self.win().window.inner_size().to_logical(self.win().window.scale_factor())
     }
 
@@ -863,7 +879,7 @@ impl App {
     /// takes the tab's zoom here, as it may have changed since it was shown.
     pub(crate) fn present(&self, id: TabId) {
         let Some(v) = self.shown_view(id) else { return };
-        let _ = v.set_bounds(self.content_bounds());
+        let _ = v.set_bounds(self.content_bounds_of(id));
         if crate::reader::view(self, id).is_some()
             && let Some(t) = self.win().tabs.get(id)
         {
@@ -961,9 +977,15 @@ impl App {
         match self.settings.value.bookmarks_bar {
             BookmarksBar::Never => false,
             BookmarksBar::Always => true,
+            // With two panes, either one: a click from pane to pane must not
+            // move the pages under the pointer.
             BookmarksBar::NewTab => {
                 let tabs = &self.win().tabs;
-                tabs.active().and_then(|id| tabs.get(id)).is_some_and(crate::newtab::shows_new_tab)
+                let new_tab = |id| tabs.get(id).is_some_and(crate::newtab::shows_new_tab);
+                match self.split_shown() {
+                    Some(pair) => new_tab(pair.left) || new_tab(pair.right),
+                    None => tabs.active().is_some_and(new_tab),
+                }
             }
         }
     }
@@ -1090,7 +1112,7 @@ impl App {
         let url = url.as_str();
         let handed = window.is_some();
         let p = self.proxy.clone();
-        let bounds = self.content_bounds();
+        let bounds = self.content_bounds_of(id);
         // A private window's tabs are in the in-memory `XbPrivate` profile.
         let private = self.win().private;
         // A container's tabs are in its profile; one that is gone has no
@@ -1190,6 +1212,7 @@ impl App {
                 // before the first page loads.
                 crate::settings::give_appearance(view);
                 native::attach_content_events(view, id, &self.proxy)?;
+                native::attach_focus(view, move || UserEvent::ViewFocused(id), &self.proxy)?;
                 native::attach_accelerators(view, Origin::Tab(id), &self.proxy)?;
                 native::attach_downloads(view, u64::from(id), &self.proxy)?;
                 // Without it a page's open question does not keep it awake.
@@ -1262,7 +1285,7 @@ impl App {
     /// loaded and is drawn then (`settings`).
     fn create_settings_view(&mut self, id: TabId, focused: bool) -> wry::Result<()> {
         let start = ui::Start {
-            bounds: self.content_bounds(),
+            bounds: self.content_bounds_of(id),
             background: blank_background(self.win().window.theme()),
             focused,
         };
@@ -1278,6 +1301,8 @@ impl App {
         #[cfg(windows)]
         {
             native::attach_accelerators(&view, Origin::Tab(id), &self.proxy)?;
+            native::attach_focus(&view, move || UserEvent::ViewFocused(id), &self.proxy)?;
+            native::attach_presses(&view, id, &self.proxy);
             native::attach_process_failed(&view, Origin::Tab(id), &self.proxy)?;
         }
         self.win_mut().views.push((id, view));
@@ -1379,51 +1404,81 @@ impl App {
         }
     }
 
-    /// Shows the active tab's webview on top of the previously shown one.
+    /// Shows the active tab's webview on top of the previously shown one, and
+    /// its partner's beside it while they are a pair on screen (`split_view`).
     /// Hiding the old one costs ~12 ms in WebView2, so it is deferred to
     /// `flush`, after the new tab is visible and focused and the UI updated.
-    /// Bounds are only kept current for the visible view; a view about to be
+    /// Bounds are only kept current for the visible views; a view about to be
     /// shown is resized first, so it never appears at a stale size.
-    fn sync_visibility(&mut self) {
+    pub(crate) fn sync_visibility(&mut self) {
         let want = self.win().tabs.active();
-        if want == self.win().shown {
+        let switched = want != self.win().shown;
+        if switched {
+            page_tools::on_switch(self, want);
+            crate::overlay::close(self);
+            crate::popup::close(self, false);
+            crate::policy::on_switch(self);
+        }
+        // Asked after those: fullscreen or the "Customize" panel, just left or
+        // closed, would have kept the pair off the screen.
+        let panes = self.split_shown();
+        if !switched && panes == self.win().panes {
             return;
         }
-        page_tools::on_switch(self, want);
-        crate::overlay::close(self);
-        crate::popup::close(self, false);
-        crate::policy::on_switch(self);
-        // A restored tab comes alive on first activation. If its webview
-        // cannot be made, it is treated like a tab whose renderer failed: it
-        // stays in the strip with its saved title and address, not loading,
-        // over empty content (not closed, so nothing saved is lost). Leaving
-        // the tab and coming back tries again.
-        if let Some(id) = want
-            && self.view(id).is_none()
-            && let Err(e) = self.create_view(id, !self.views_unfocused, None)
-        {
-            log!("cannot create the webview of tab {id}: {e}");
-            if let Some(t) = self.win_mut().tabs.get_mut(id) {
-                t.loading = false;
+        let was = on_screen(self.win().shown, self.win().panes);
+        let now = on_screen(want, panes);
+        let mut made = Vec::new();
+        for id in now.iter().copied() {
+            let active = Some(id) == want;
+            // A restored tab comes alive when it is first shown. If its webview
+            // cannot be made, it is treated like a tab whose renderer failed: it
+            // stays in the strip with its saved title and address, not loading,
+            // over empty content (not closed, so nothing saved is lost).
+            // Leaving the tab and coming back tries again. The keyboard is the
+            // active tab's, so the pane beside it is made without it (one that
+            // takes it later is handed back, `on_view_focused`).
+            if self.view(id).is_none() {
+                made.push(id);
+                if let Err(e) = self.create_view(id, active && !self.views_unfocused, None) {
+                    log!("cannot create the webview of tab {id}: {e}");
+                    if let Some(t) = self.win_mut().tabs.get_mut(id) {
+                        t.loading = false;
+                    }
+                    self.win_mut().dirty = true;
+                }
             }
-            self.win_mut().dirty = true;
-        }
-        if let Some(id) = want {
             if let Some(page) = self.view(id) {
                 native::resume(page);
             }
-            self.present(id);
+        }
+        // The partner first: the active tab is the one presented last.
+        for id in now.iter().copied().rev() {
+            if !was.contains(&id) || made.contains(&id) || (switched && panes.is_none()) {
+                self.present(id);
+            }
+        }
+        let rearranged = panes != self.win().panes;
+        for id in was {
+            if !now.contains(&id) {
+                self.win_mut().to_hide.push(id);
+            }
+        }
+        self.win_mut().to_hide.retain(|id| !now.contains(id));
+        self.win_mut().shown = want;
+        self.win_mut().panes = panes;
+        // The UI webview takes or gives up the room behind the panes, and the
+        // views that stay take their new places.
+        if rearranged {
+            self.layout();
         }
         // The notice goes back above the page now shown; a message line too,
-        // unless the tab column keeps it under (`page_tools::raise_notice`).
+        // unless the UI webview is under the pages (`page_tools::raise_notice`).
         if self.win().fullscreen.notice_up() {
             page_tools::raise_notice(self);
+        } else {
+            crate::overlay::raise(self);
+            crate::popup::raise(self);
         }
-        if let Some(old) = self.win().shown {
-            self.win_mut().to_hide.push(old);
-        }
-        self.win_mut().to_hide.retain(|id| Some(*id) != want);
-        self.win_mut().shown = want;
         // The extensions' button follows the tab: a container has none.
         crate::ext_ui::sync_button(self);
     }
@@ -1436,6 +1491,7 @@ impl App {
             if self.full_pages.is_drawing(id) {
                 self.win_mut().to_hide.push(id);
             } else if Some(id) != self.win().shown
+                && !self.win().panes.is_some_and(|p| p.holds(id))
                 && let Some(v) = self.shown_view(id)
             {
                 let _ = v.set_visible(false);
@@ -1471,12 +1527,12 @@ impl App {
         if blank && !self.win().fullscreen.on() {
             self.focus_address();
         } else if let Some(v) = self.active_view() {
-            let _ = v.focus();
+            self.focus_view(v);
         }
     }
 
     fn focus_address(&self) {
-        let _ = self.win().ui.focus();
+        self.focus_strip();
         let _ = self.win().ui.evaluate_script("xb.focusAddress()");
     }
 
@@ -1485,23 +1541,32 @@ impl App {
         let side = self.side();
         let full = self.win().fullscreen.on();
         let notice = self.win().fullscreen.notice_up();
-        // With the tab column the UI webview covers the window behind the
-        // page, so it goes under everything before it takes that room. Only
-        // the fullscreen notice is above the page (`page_tools::raise_notice`).
-        if side > 0.0 && !(full && notice) {
+        // With the tab column or two panes the UI webview covers the window
+        // behind the pages, so it goes under everything before it takes that
+        // room. Only the fullscreen notice is above a page
+        // (`page_tools::raise_notice`).
+        let pair = self.split_shown();
+        let covers = side > 0.0 || pair.is_some();
+        if covers && !(full && notice) {
             native::lower(&self.win().ui);
         }
         // While fullscreen the UI webview is hidden, or shown only as the
         // notice band; else it is the strip, with a line below it while a
-        // message is up, or with the tab column the whole window.
+        // message is up, or with the tab column or two panes the whole window.
         let ui = match (full, notice) {
             (true, true) => notice_rect(size),
-            (false, true) if side == 0.0 => message_rect(size, self.top_rows()),
-            _ => ui_rect(size, side, self.top_rows()),
+            (false, true) if !covers => message_rect(size, self.top_rows()),
+            _ => ui_rect(size, covers, self.top_rows()),
         };
         let _ = self.win().ui.set_bounds(ui);
-        if let Some(v) = self.active_view() {
-            let _ = v.set_bounds(self.content_bounds());
+        let ids = match pair {
+            Some(p) => [Some(p.left), Some(p.right)],
+            None => [self.win().tabs.active(), None],
+        };
+        for id in ids.into_iter().flatten() {
+            if let Some(v) = self.shown_view(id) {
+                let _ = v.set_bounds(self.content_bounds_of(id));
+            }
         }
     }
 
@@ -1586,13 +1651,19 @@ impl App {
         // from the rows too.
         self.sync_rows();
         crate::customize::keep(self);
+        // A window made narrow or wide enough, in or out of fullscreen, or with
+        // the "Customize" panel up or gone, loses or gets its second pane.
+        if self.split_shown() != self.win().panes {
+            self.sync_visibility();
+        }
         if self.win().ui_ready {
             self.send_side();
+            self.send_split();
             self.sync_toolbar();
             self.send_wall();
             self.send_customize();
         }
-        self.place_new_tab();
+        self.place_new_tabs();
         if self.win().dirty && self.win().ui_ready {
             self.win_mut().dirty = false;
             let js = format!(
@@ -1680,23 +1751,32 @@ impl App {
         }
     }
 
-    /// Tells the current window's blank tab where it sits in the window, so
-    /// that the picture behind it continues the strip's.
-    fn place_new_tab(&self) {
-        let tabs = &self.win().tabs;
-        let Some(id) = tabs.active() else { return };
-        let Some(tab) = tabs.get(id).filter(|t| crate::newtab::shows_new_tab(t)) else { return };
-        let place = if self.strip_backdrop().is_some() {
+    /// Tells the current window's blank tabs on screen where they sit in the
+    /// window, so that the picture behind them continues the strip's. A pane
+    /// of a split view is not told: the page sizes the picture to its own
+    /// right and bottom edges, which are not the window's there, so it draws
+    /// it for itself.
+    fn place_new_tabs(&self) {
+        let pair = self.split_shown();
+        let shown = match pair {
+            Some(pair) => [Some(pair.left), Some(pair.right)],
+            None => [self.win().tabs.active(), None],
+        };
+        let place = if pair.is_none() && self.strip_backdrop().is_some() {
             [self.side(), self.top_rows().height(), self.win().window.scale_factor()]
         } else {
             [0.0; 3]
         };
         let told = place.map(f64::to_bits);
-        if tab.new_tab_placed.get() != told
-            && let Some(view) = self.view(id)
-            && view.evaluate_script(&crate::newtab::place_script(place)).is_ok()
-        {
-            tab.new_tab_placed.set(told);
+        for id in shown.into_iter().flatten() {
+            let tab = self.win().tabs.get(id).filter(|t| crate::newtab::shows_new_tab(t));
+            if let Some(tab) = tab
+                && tab.new_tab_placed.get() != told
+                && let Some(view) = self.view(id)
+                && view.evaluate_script(&crate::newtab::place_script(place)).is_ok()
+            {
+                tab.new_tab_placed.set(told);
+            }
         }
     }
 
@@ -1831,10 +1911,14 @@ impl App {
                 }
             }
             UserEvent::SiteList(done) => crate::site_list::on_done(self, done),
-            UserEvent::Shortcut(_, sc) => self.on_shortcut(sc),
+            UserEvent::Shortcut(origin, sc) => self.on_view_shortcut(origin, sc),
             UserEvent::KeyCaptured(origin, chord) => crate::shortcut_page::on_captured(self, origin, chord),
             UserEvent::Page(id, ev) => self.on_page(id, ev),
             UserEvent::Reader(id, ev) => crate::reader::on_event(self, id, ev),
+            UserEvent::ViewFocused(id) => self.on_view_focused(id),
+            UserEvent::ViewPressed(id) => self.on_view_pressed(id),
+            UserEvent::StripFocused(_) => self.on_strip_focused(),
+            UserEvent::OverlayFocused(_) => self.on_overlay_focused(),
             UserEvent::OpenTab { opener, url, background, window } => {
                 // Checked where it is raised too; over-long URLs are refused, not cut.
                 // A ticket not used here is dropped, which refuses the request.
@@ -1846,9 +1930,14 @@ impl App {
                 if !opener_gone && self.win().tabs.get(opener).is_some() && crate::url::is_tab_url(&url) {
                     // In the opener's container: its page stays in its session.
                     let container = self.win().tabs.get(opener).and_then(|t| t.container);
+                    // Only the page in front may bring a tab to the front:
+                    // one beside it, or out of sight, must not take what the
+                    // user is typing. A press on such a pane reaches the app
+                    // first and makes it the active one (`on_view_pressed`).
+                    let background = background || self.win().tabs.active() != Some(opener);
                     let _ = self.open_tab_in(&url, Placement::OpenedBy(opener), !background, container, window);
                     if !background && let Some(v) = self.active_view() {
-                        let _ = v.focus();
+                        self.focus_view(v);
                     }
                 }
             }
@@ -1941,6 +2030,7 @@ impl App {
                 self.win_mut().ui_ready = true;
                 // A strip just loaded knows nothing of the column.
                 self.win_mut().side_sent = None;
+                self.win_mut().split_sent = None;
                 self.win_mut().rows_sent = None;
                 self.win_mut().toolbar_sent = None;
                 self.win_mut().wall_sent = None;
@@ -1986,7 +2076,11 @@ impl App {
                 self.new_blank_tab();
             }
             UiCommand::CloseTab(id) => self.close_tab(id, true),
-            UiCommand::Activate(id) => self.activate(id),
+            UiCommand::Activate(id) => {
+                // The user's own pick: what its page did before is forgotten.
+                self.win_mut().tabs.forget_grabs(id);
+                self.activate(id);
+            }
             UiCommand::Navigate(text) => self.navigate(&text),
             UiCommand::NavigateTab(text) => self.navigate_new_tab(&text, true, self.active_container()),
             UiCommand::Back => self.go_back(),
@@ -2020,7 +2114,7 @@ impl App {
             }
             UiCommand::FocusContent => {
                 if let Some(v) = self.active_view() {
-                    let _ = v.focus();
+                    self.focus_view(v);
                 }
             }
             UiCommand::Strip(cmd) => strip::on_command(self, cmd),
@@ -2050,6 +2144,8 @@ impl App {
             Shortcut::PrivateWindow => self.new_private_window(),
             // The quit path saves every window (`session::save_at_exit`).
             Shortcut::Quit => crate::close_ask::request(self, crate::close_ask::Closing::Quit),
+            Shortcut::SplitView => self.toggle_split(),
+            Shortcut::OtherPane => self.focus_other_pane(),
             Shortcut::CloseTab => {
                 if let Some(id) = self.win().tabs.active() {
                     self.close_tab(id, true);
@@ -2070,7 +2166,7 @@ impl App {
                 if self.win().overlay.mode == crate::overlay::Mode::Suggest {
                     crate::overlay::close(self);
                 }
-                let _ = self.win().ui.focus();
+                self.focus_strip();
                 let _ = self.win().ui.evaluate_script("xb.focusSearch()");
             }
             Shortcut::Reload => self.reload_active(),
@@ -2416,7 +2512,7 @@ impl App {
                     let _ = self.win().ui.evaluate_script("xb.blocked()");
                     return;
                 }
-                let _ = v.focus();
+                self.focus_view(v);
                 if let Some(t) = self.win_mut().tabs.get_mut(id) {
                     t.set_url(u);
                     t.loading = true;
@@ -2514,8 +2610,8 @@ impl App {
         if let Some(t) = self.win_mut().tabs.get_mut(id) {
             t.loading = true;
         }
-        let rect = self.content_bounds();
-        if self.win().tabs.active() == Some(id)
+        let rect = self.content_bounds_of(id);
+        if self.on_screen(id)
             && let Some(v) = self.view(id)
         {
             let _ = v.set_bounds(rect);
@@ -2530,7 +2626,9 @@ impl App {
                 crate::overlay::raise(self);
                 crate::popup::raise(self);
             }
-            let _ = v.focus();
+            if self.win().tabs.active() == Some(id) {
+                self.focus_view(v);
+            }
         }
         self.win_mut().dirty = true;
     }
@@ -2597,10 +2695,17 @@ fn side_of(settings: &crate::settings::Settings, window_width: f64) -> f64 {
     side_width(window_width, settings.vertical_tabs, settings.side_collapsed, settings.side_width)
 }
 
-/// The UI webview: the strip along the top, or, with a tab column (`side`),
-/// the whole window, the page lying over it.
-pub fn ui_rect(size: LogicalSize<f64>, side: f64, top: TopRows) -> Rect {
-    if side > 0.0 {
+/// The tabs whose views are on screen for `active` and the pair drawn with
+/// it, the active one first.
+fn on_screen(active: Option<TabId>, panes: Option<Split>) -> Vec<TabId> {
+    let pair = panes.into_iter().flat_map(|p| [p.left, p.right]);
+    active.into_iter().chain(pair.filter(|id| Some(*id) != active)).collect()
+}
+
+/// The UI webview: the strip along the top, or, when it `covers` the window
+/// (the tab column, two panes), all of it, the pages lying over it.
+pub fn ui_rect(size: LogicalSize<f64>, covers: bool, top: TopRows) -> Rect {
+    if covers {
         return full_rect(size);
     }
     Rect {
@@ -2712,9 +2817,9 @@ mod tests {
         };
         let size = LogicalSize::new(1280.0, 800.0);
         // No column: the strip and the page under it.
-        assert_eq!(parts(ui_rect(size, 0.0, TopRows::NORMAL)), (0.0, 0.0, 1280.0, 76.0));
+        assert_eq!(parts(ui_rect(size, false, TopRows::NORMAL)), (0.0, 0.0, 1280.0, 76.0));
         assert_eq!(parts(content_rect(size, 0.0, TopRows::NORMAL)), (0.0, 76.0, 1280.0, 724.0));
-        assert_eq!(parts(ui_rect(size, 220.0, TopRows::NORMAL)), (0.0, 0.0, 1280.0, 800.0));
+        assert_eq!(parts(ui_rect(size, true, TopRows::NORMAL)), (0.0, 0.0, 1280.0, 800.0));
         assert_eq!(parts(content_rect(size, 220.0, TopRows::NORMAL)), (220.0, 76.0, 1060.0, 724.0));
         // A window smaller than the column and the strip leaves no page, not
         // a negative one.

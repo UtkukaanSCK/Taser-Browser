@@ -45,8 +45,21 @@ pub type Proxy = EventLoopProxy<UserEvent>;
 pub enum ProfileBusy {
     /// A previous browser process still holds it while shutting down.
     ShuttingDown,
-    /// A browser process started with other options (another build) runs on it.
+    /// A browser process started with other options runs on it: another
+    /// build's, or the previous Taser's, still closing after the WebRTC
+    /// setting was changed.
     OtherOptions,
+}
+
+impl ProfileBusy {
+    /// How often a start tries again, 100 ms apart. Longer for other options:
+    /// a restart is what a changed WebRTC setting asks for.
+    pub fn tries(self) -> u32 {
+        match self {
+            ProfileBusy::ShuttingDown => 25,
+            ProfileBusy::OtherOptions => 100,
+        }
+    }
 }
 
 /// Which kinds of data `clear_browsing_data_of` clears.
@@ -215,6 +228,30 @@ mod imp {
                             Err(_) => args.SetHandled(true)?,
                         }
                     }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Sends the app `event` whenever the keyboard goes into `view`, a tab's
+    /// page or reader view or a window's strip. It is not proof that anyone
+    /// pressed anything: a page's script can move the keyboard too.
+    pub fn attach_focus(
+        view: &WebView,
+        event: impl Fn() -> UserEvent + 'static,
+        proxy: &Proxy,
+    ) -> windows::core::Result<()> {
+        let mut token = 0i64;
+        let p = proxy.clone();
+        // SAFETY: UI thread, owned interfaces, out parameters and handlers
+        // (module docs).
+        unsafe {
+            view.controller().add_GotFocus(
+                &FocusChangedEventHandler::create(Box::new(move |_, _| {
+                    let _ = p.send_event(event());
                     Ok(())
                 })),
                 &mut token,
@@ -392,7 +429,7 @@ mod imp {
     /// Whether, and why, another WebView2 browser process holds the
     /// user-data folder: locked while it shuts down
     /// (HRESULT_FROM_WIN32(ERROR_BUSY)), or running with other environment
-    /// options, e.g. those of another build
+    /// options, those of another build or of before a changed WebRTC setting
     /// (HRESULT_FROM_WIN32(ERROR_INVALID_STATE)).
     pub fn profile_busy(e: &wry::Error) -> Option<ProfileBusy> {
         const BUSY: windows::core::HRESULT = windows::core::HRESULT(0x8007_00AA_u32 as i32);
@@ -906,9 +943,14 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     use super::*;
+    use crate::app::UserEvent;
+    use crate::tabs::TabId;
     use crate::win::WinId;
 
     pub fn attach_accelerators(_: &WebView, _: Origin, _: &Proxy) -> Result<(), ()> {
+        Ok(())
+    }
+    pub fn attach_focus(_: &WebView, _: impl Fn() -> UserEvent + 'static, _: &Proxy) -> Result<(), ()> {
         Ok(())
     }
     pub fn attach_process_failed(_: &WebView, _: Origin, _: &Proxy) -> Result<(), ()> {

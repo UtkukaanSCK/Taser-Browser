@@ -616,8 +616,15 @@
       setContainer(n, container);
       const inContainer = container ? xbT("strip.tab-container", { name: container[0] }) : "";
       const groupNote = group ? xbT("strip.tab-in-group", { name: group.name }) : "";
-      const name = [text, inContainer, pinNote(t), groupNote, soundNote(t)].filter(Boolean).join(" ");
+      const half = t.split === "left" || t.split === "right" ? t.split : "";
+      let splitNote = "";
+      if (half === "left") splitNote = xbT("strip.tab-split-left");
+      else if (half === "right") splitNote = xbT("strip.tab-split-right");
+      const name = [text, inContainer, pinNote(t), splitNote, groupNote, soundNote(t)].filter(Boolean).join(" ");
       n.el.toggleAttribute("data-pinned", !!t.pinned);
+      // The bracket over a pair (input.css).
+      if (half) n.el.dataset.split = half;
+      else delete n.el.dataset.split;
       if (group) {
         n.el.dataset.group = group.id;
         n.el.dataset.color = group.color;
