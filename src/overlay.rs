@@ -574,7 +574,7 @@ fn ensure_view(app: &mut App) -> bool {
     let _ = native::attach_accelerators(&view, Origin::Win(id), &proxy);
     let _ = native::attach_overlay_process_failed(&view, id, &proxy);
     if let Err(e) = native::attach_focus(&view, move || UserEvent::OverlayFocused(id), &proxy) {
-        log!("cannot watch the overlay's focus: {e}");
+        log!("cannot watch the overlay's focus: {e:?}");
     }
     let o = &mut app.win_mut().overlay;
     o.view = Some(view);
