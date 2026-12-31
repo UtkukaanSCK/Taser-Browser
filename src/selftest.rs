@@ -28347,7 +28347,7 @@ fn split_real_take(app: &App, name: &'static str, id: TabId, there: bool) {
 fn split_opener_trace(app: &App, tabs: [TabId; 3]) {
     let held = tabs.map(|id| app.view(id).is_some_and(crate::native::has_keyboard));
     trace(&format!("opener focus: has the keyboard {held:?}, {}", crate::native::focus_class()));
-    let seen = "[document.hasFocus(), window.__got, document.visibilityState, !!window.opener].join('|')";
+    let seen = "[document.hasFocus(), window.__got, document.visibilityState].join('|')";
     quiet_eval(app.view(tabs[1]), "split-opener-trace", seen, |r| {
         trace(&format!("opener focus: the page beside has focus|focus events|visibility {r}"));
     });
@@ -28723,10 +28723,6 @@ fn split_focus_step(app: &mut App, n: u32) {
         1208 => {
             let had = recall("split-page-had") == 1;
             split_opener_trace(app, [a, w, e]);
-            trace("PROBE next: hidden opener, with a gesture");
-            if let Some(v) = app.view(e) {
-                let _ = v.evaluate_script("window.__w.focus()");
-            }
             split_real_take(app, "split-opener-focus-is-a-real-take", w, had);
             let kept = app.win().tabs.active() == Some(a) && split_on_screen(app, a, w);
             ui_eval(app, "split-opener-focus-changes-nothing", SPLIT_JS, move |r| {
@@ -28739,27 +28735,13 @@ fn split_focus_step(app: &mut App, n: u32) {
                 check("split-opener-focus-takes-no-keys", !left && r == "true", seen);
             });
         }
-        1209 => {
-            split_opener_trace(app, [a, w, e]);
-            app.separate_split(a);
-            app.activate(e);
-            app.split_with(w);
-            app.win_mut().tabs.forget_grabs(w);
-        }
-        1210 => {
-            split_opener_trace(app, [e, w, a]);
-            trace("PROBE next: the opener is the active page, no gesture");
-            quiet_eval(app.view(e), "probe1", SPLIT_OPENER_FOCUS_JS, |r| trace(&r));
-        }
-        1211 => {
-            split_opener_trace(app, [e, w, a]);
-            trace("PROBE next: the opener is the active page, with a gesture");
-            if let Some(v) = app.view(e) {
-                let _ = v.evaluate_script("window.__w.focus()");
+        1209 => split_take_keyboard(app, w),
+        1210 | 1211 => {
+            if let Some(v) = app.view(w) {
+                let _ = v.focus();
             }
         }
         1212 => {
-            split_opener_trace(app, [e, w, a]);
             // The three takes before this step, and nothing else.
             let seen = app.win().tabs.grabs(w);
             check(
