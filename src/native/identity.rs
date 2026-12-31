@@ -267,26 +267,69 @@ fn set(webview: &ICoreWebView2, identity: Rc<Identity>) -> windows::core::Result
 fn set_in_window(webview: &ICoreWebView2, identity: Rc<Identity>) -> windows::core::Result<()> {
     const OVERRIDE: &str = "Emulation.setUserAgentOverride";
     let tools = DevTools::of(webview.clone());
+    thread_local! { static NTH: Cell<u32> = const { Cell::new(0) }; }
+    let nth = NTH.replace(NTH.get() + 1);
+    let t0 = Instant::now();
+    #[cfg(feature = "selftest")]
+    let say = move |m: String| crate::selftest::trace(&format!("DIAG w{nth} +{}us {m}", t0.elapsed().as_micros()));
+    #[cfg(not(feature = "selftest"))]
+    let say = move |m: String| drop((m, t0));
+    say("set_in_window".into());
     let (now, ours) = (tools.clone(), identity.clone());
-    let started = Cell::new(false);
-    let starting = NavigationStartingEventHandler::create(Box::new(move |_, _| {
-        if !started.replace(true) {
-            now.call(OVERRIDE, ours.params(), report(OVERRIDE));
-            now.call("Target.setAutoAttach", AUTO_ATTACH, report("Target.setAutoAttach"));
+    let starting = NavigationStartingEventHandler::create(Box::new(move |_, args| {
+        let mut uri = PWSTR::null();
+        if let Some(args) = args {
+            // SAFETY: as elsewhere here.
+            unsafe { args.Uri(&mut uri)? };
         }
+        say(format!("starting {}", take_pwstr(uri)));
+        if nth != 4 {
+            now.call(OVERRIDE, ours.params(), move |r| say(format!("starting override {r:?}")));
+        }
+        now.call("Target.setAutoAttach", AUTO_ATTACH, report("Target.setAutoAttach"));
         Ok(())
     }));
     let held = Cell::new(false);
+    let settings = {
+        // SAFETY: as elsewhere here.
+        unsafe { webview.Settings()?.cast::<ICoreWebView2Settings2>()? }
+    };
     let requested = WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
         let Some(args) = args else { return Ok(()) };
         let mut context = COREWEBVIEW2_WEB_RESOURCE_CONTEXT::default();
         // SAFETY: UI thread, the handler's own arguments; `context` is the
         // out parameter (module docs of `native`).
         unsafe { args.ResourceContext(&mut context)? };
+        let mut uri = PWSTR::null();
+        // SAFETY: as above.
+        unsafe { args.Request()?.Uri(&mut uri)? };
+        say(format!("request {} {}", context.0, take_pwstr(uri)));
         if context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT && !held.replace(true) {
             // SAFETY: as above.
             let id = hold(unsafe { args.GetDeferral()? });
-            tools.call(OVERRIDE, identity.params(), move |_| let_go(id));
+            if nth == 3 {
+                // SAFETY: as above.
+                unsafe { settings.SetUserAgent(&HSTRING::from(format!("{} ", identity.user_agent())))? };
+                // SAFETY: as above.
+                unsafe { settings.SetUserAgent(&HSTRING::from(identity.user_agent()))? };
+            }
+            let name = if nth == 2 { "Network.setUserAgentOverride" } else { OVERRIDE };
+            let again = tools.clone();
+            tools.call(name, identity.params(), move |r| {
+                say(format!("held override {r:?}"));
+                match nth {
+                    1 => {}
+                    5 => again.call(
+                        "Runtime.evaluate",
+                        r#"{"expression":"location.href+' '+navigator.userAgent+JSON.stringify(navigator.userAgentData)"}"#,
+                        move |r| {
+                            say(format!("page says {r:?}"));
+                            let_go(id);
+                        },
+                    ),
+                    _ => let_go(id),
+                }
+            });
         }
         Ok(())
     }));

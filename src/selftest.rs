@@ -28266,9 +28266,23 @@ fn identity_step(app: &mut App, n: u32) {
             );
             // A window at another site, as a "Sign in with" button opens one:
             // WebView2 replaces what is in the webview it is given for it.
-            page_js(app, "window.open(`http://localhost:${location.port}/id-window`, 'xbid', 'width=500,height=600')");
+            for i in 0..6 {
+                page_js(
+                    app,
+                    &format!(
+                        "window.open(`http://localhost:${{location.port}}/id-window?{i}`, 'xbid{i}', 'width=500,height=600')"
+                    ),
+                );
+            }
         }
         1168 => {
+            for (id, v) in &app.win().views {
+                let id = *id;
+                let _ = v.evaluate_script_with_callback(
+                    "location.href + ' first ' + window.xbid + ' now ' + navigator.userAgent + JSON.stringify(navigator.userAgentData.brands)",
+                    move |r| trace(&format!("DIAG tab {id}: {r}")),
+                );
+            }
             let sent: Vec<_> = identity_sent().into_iter().filter(|h| h.starts_with("/id-window")).collect();
             check(
                 "identity-headers-of-a-window-a-page-opens",
