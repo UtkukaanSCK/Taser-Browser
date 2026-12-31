@@ -11,6 +11,15 @@ version's section into its GitHub release.
   dark, the theme color, corners, density and what the page shows. Each choice
   is seen at once. It opens from a button beside a new tab page and from the
   menu.
+- Split view: two tabs side by side in one window, with a divider you can drag
+  or move from the keyboard. "Open in split view" in a tab's menu puts it
+  beside the tab you are on; the pair comes back with the last session. A click
+  or a tap in a side makes it the one the address bar and the shortcuts act
+  on. A page that takes the keyboard from the other side by itself has it
+  handed back, but keys typed before that can reach it; the third time, the
+  pair is separated. Two shortcuts, without keys until you choose them, open
+  or separate a pair and go to its other side. While the "Customize" panel is
+  open, the active tab is shown alone.
 - Keyboard shortcuts can be changed or turned off, in Settings under
   "Keyboard shortcuts". Tooltips and menus show the keys in use.
 - Choose the toolbar's buttons under Settings, "Appearance": show or hide Home,
@@ -64,6 +73,9 @@ version's section into its GitHub release.
 - A tab that a page opens (a link in a new tab, a pop-up) goes to the end of
   the strip, like Ctrl+T, and no longer right after the page's own tab. In a
   tab group it goes to the end of the group.
+- A tab that a page opens comes to the front only if that page's tab is the
+  active one. From any other tab it now opens behind, for every page, in split
+  view or not.
 - Starting Taser while it is already open opens a new window, as Ctrl+N does,
   instead of only bringing the open one forward.
 - The "Taser is already open" message now says to close the open Taser and

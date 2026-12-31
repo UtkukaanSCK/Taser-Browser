@@ -178,7 +178,10 @@ fn on_extracted(app: &mut App, id: TabId, request: u64, article: Option<Box<Arti
     if let Some(page) = app.view(id) {
         let _ = page.set_visible(false);
     }
-    if app.win().tabs.active() == Some(id) {
+    if app.win().tabs.active() != Some(id) && app.on_screen(id) {
+        // In the pane beside the active one: nothing of the active tab closes.
+        present(app, id);
+    } else if app.win().tabs.active() == Some(id) {
         // What hangs over the page closes, as on a tab switch. Not what
         // someone who has moved on is typing into: that keeps the keyboard.
         let typing = typing(app);
@@ -195,7 +198,7 @@ fn on_extracted(app: &mut App, id: TabId, request: u64, article: Option<Box<Arti
 /// The reader's webview, hidden, in the in-memory profile `XbReader`.
 fn build(app: &mut App, id: TabId) -> wry::Result<WebView> {
     let start = ui::Start {
-        bounds: app.content_bounds(),
+        bounds: app.content_bounds_of(id),
         background: blank_background(app.win().window.theme()),
         focused: false,
     };
@@ -218,6 +221,8 @@ fn build(app: &mut App, id: TabId) -> wry::Result<WebView> {
     #[cfg(windows)]
     {
         native::attach_accelerators(&view, crate::win::Origin::Tab(id), &proxy)?;
+        native::attach_focus(&view, move || crate::app::UserEvent::ViewFocused(id), &proxy)?;
+        native::attach_presses(&view, id, &proxy);
         native::attach_process_failed(&view, crate::win::Origin::Reader(id), &proxy)?;
     }
     Ok(view)
@@ -286,9 +291,9 @@ fn follow(app: &mut App, id: TabId, url: String) {
 /// (someone typing an address while the page navigates keeps typing).
 pub fn close(app: &mut App, id: TabId) {
     let typing = typing(app);
-    if forget(app, id) && app.win().tabs.active() == Some(id) {
+    if forget(app, id) && app.on_screen(id) {
         present(app, id);
-        app.win_mut().focus_pending |= !typing;
+        app.win_mut().focus_pending |= !typing && app.win().tabs.active() == Some(id);
     }
 }
 

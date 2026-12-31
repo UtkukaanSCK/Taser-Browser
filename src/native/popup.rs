@@ -78,6 +78,18 @@ mod imp {
         }
     }
 
+    /// Whether the keyboard is in `view`: its host window or one inside it
+    /// has the focus of this thread's input queue (see `popup_focus`).
+    pub fn has_keyboard(view: &WebView) -> bool {
+        let host = view.hwnd();
+        // SAFETY: these only read window state; the handles go by value,
+        // and a stale one makes the call answer no.
+        unsafe {
+            let focus = GetFocus();
+            !focus.is_invalid() && (focus == host || IsChild(host, focus).as_bool())
+        }
+    }
+
     /// The focused window's class, for the self-test's trace.
     #[cfg(feature = "selftest")]
     pub fn focus_class() -> String {
@@ -202,6 +214,10 @@ mod imp {
 
     pub fn popup_focus(_: &tao::window::Window, _: &WebView) -> FocusAt {
         FocusAt::Elsewhere
+    }
+
+    pub fn has_keyboard(_: &WebView) -> bool {
+        false
     }
 
     #[cfg(feature = "selftest")]

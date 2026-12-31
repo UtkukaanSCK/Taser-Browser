@@ -468,7 +468,7 @@ fn step(app: &mut App, what: &Pick, right: bool) {
     let name = app.bookmarks.entry_name(what);
     let moved = app.bookmarks.step(what, right);
     overlay::close(app);
-    let _ = app.win().ui.focus();
+    app.focus_strip();
     if let Some((at, total)) = moved {
         say(app, &Said::Moved { name, n: at + 1, total }, Some(at));
     }

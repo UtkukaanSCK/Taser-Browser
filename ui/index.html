@@ -197,6 +197,16 @@
   </div>
 </div>
 
+<!-- Split view (xb.split): the outline of each pane and the divider between
+     them. The page webviews lie over this one, inside the outlines, so only
+     the outlines and the divider show. Left, Right, Home and End move the
+     divider; two clicks put it back to half and half. -->
+<div id="split" hidden>
+  <div id="pane-a" class="pane" aria-hidden="true"></div>
+  <div id="pane-b" class="pane" aria-hidden="true"></div>
+  <div id="divider" role="separator" tabindex="0" aria-orientation="vertical" aria-label="{{strip.split-divider}}"></div>
+</div>
+
 <!-- Fullscreen notice and message line (core.js, xb.notice). In fullscreen
      the UI webview is only this band over the top of the page, and the strip
      under it is inert; in a normal window (data-bar) it grows by a line under
@@ -250,6 +260,7 @@
       </button>
     </div>
     <span class="gline" aria-hidden="true"></span>
+    <span class="pairline" aria-hidden="true"></span>
   </div>
 </template>
 </body>

@@ -232,6 +232,30 @@ mod imp {
         Ok(())
     }
 
+    /// Sends the app `event` whenever the keyboard goes into `view`, a tab's
+    /// page or reader view or a window's strip. It is not proof that anyone
+    /// pressed anything: a page's script can move the keyboard too.
+    pub fn attach_focus(
+        view: &WebView,
+        event: impl Fn() -> UserEvent + 'static,
+        proxy: &Proxy,
+    ) -> windows::core::Result<()> {
+        let mut token = 0i64;
+        let p = proxy.clone();
+        // SAFETY: UI thread, owned interfaces, out parameters and handlers
+        // (module docs).
+        unsafe {
+            view.controller().add_GotFocus(
+                &FocusChangedEventHandler::create(Box::new(move |_, _| {
+                    let _ = p.send_event(event());
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+        }
+        Ok(())
+    }
+
     /// Reports WebView2 process failures of a tab's webview, a reader view or
     /// a window's strip (`origin`).
     pub fn attach_process_failed(view: &WebView, origin: Origin, proxy: &Proxy) -> windows::core::Result<()> {
@@ -915,9 +939,14 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     use super::*;
+    use crate::app::UserEvent;
+    use crate::tabs::TabId;
     use crate::win::WinId;
 
     pub fn attach_accelerators(_: &WebView, _: Origin, _: &Proxy) -> Result<(), ()> {
+        Ok(())
+    }
+    pub fn attach_focus(_: &WebView, _: impl Fn() -> UserEvent + 'static, _: &Proxy) -> Result<(), ()> {
         Ok(())
     }
     pub fn attach_process_failed(_: &WebView, _: Origin, _: &Proxy) -> Result<(), ()> {
