@@ -30,23 +30,26 @@
 //! `identity-headers-of-a-window-a-page-opens`,
 //! `identity-seen-by-a-window-a-page-opens`,
 //! `identity-seen-by-a-frame-in-that-window`,
-//! `identity-seen-by-a-blank-window`, `identity-seen-in-a-private-tab`.
+//! `identity-seen-in-a-private-tab`.
 
 use crate::identity::{BRANDS_HEADER, Identity, PROBE_JS, attached_session, names_edge};
 use crate::native::DevTools;
 use crate::native::devtools::value;
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 use std::sync::Once;
 use std::time::{Duration, Instant};
 use tao::window::Window;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    ICoreWebView2, ICoreWebView2_11, ICoreWebView2Environment, ICoreWebView2HttpRequestHeaders, ICoreWebView2Settings2,
+    COREWEBVIEW2_WEB_RESOURCE_CONTEXT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT, ICoreWebView2, ICoreWebView2_11,
+    ICoreWebView2Deferral, ICoreWebView2Environment, ICoreWebView2HttpRequestHeaders, ICoreWebView2Settings2,
 };
 use webview2_com::{
     CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler,
     NavigationCompletedEventHandler, NavigationStartingEventHandler, WebResourceRequestedEventHandler, take_pwstr,
 };
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 use windows::core::{BOOL, HSTRING, Interface, PWSTR, w};
 use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
 
@@ -257,28 +260,86 @@ fn set(webview: &ICoreWebView2, identity: Rc<Identity>) -> windows::core::Result
     Ok(())
 }
 
-/// The override now, for a window that stays blank, and as its first
-/// navigation starts: by then the new contents are there for certain.
+/// The override once more for a window a page opened: as its navigation
+/// starts, when the new contents are there, and again on its document's
+/// request, which is held until the engine has answered. Without the hold the
+/// page's first script still read Edge's brands.
 fn set_in_window(webview: &ICoreWebView2, identity: Rc<Identity>) -> windows::core::Result<()> {
+    const OVERRIDE: &str = "Emulation.setUserAgentOverride";
     let tools = DevTools::of(webview.clone());
-    let set = move || {
-        let name = "Emulation.setUserAgentOverride";
-        tools.call(name, identity.params(), report(name));
-        tools.call("Target.setAutoAttach", AUTO_ATTACH, report("Target.setAutoAttach"));
-    };
-    set();
+    let (now, ours) = (tools.clone(), identity.clone());
     let started = Cell::new(false);
-    let handler = NavigationStartingEventHandler::create(Box::new(move |_, _| {
+    let starting = NavigationStartingEventHandler::create(Box::new(move |_, _| {
         if !started.replace(true) {
-            set();
+            now.call(OVERRIDE, ours.params(), report(OVERRIDE));
+            now.call("Target.setAutoAttach", AUTO_ATTACH, report("Target.setAutoAttach"));
+        }
+        Ok(())
+    }));
+    let held = Cell::new(false);
+    let requested = WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else { return Ok(()) };
+        let mut context = COREWEBVIEW2_WEB_RESOURCE_CONTEXT::default();
+        // SAFETY: UI thread, the handler's own arguments; `context` is the
+        // out parameter (module docs of `native`).
+        unsafe { args.ResourceContext(&mut context)? };
+        if context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT && !held.replace(true) {
+            // SAFETY: as above.
+            let id = hold(unsafe { args.GetDeferral()? });
+            tools.call(OVERRIDE, identity.params(), move |_| let_go(id));
         }
         Ok(())
     }));
     let mut token = 0i64;
     // SAFETY: UI thread, owned interfaces and handlers (module docs of
-    // `native`); `token` is a local out parameter. The handler goes with the
-    // webview.
-    unsafe { webview.add_NavigationStarting(&handler, &mut token) }
+    // `native`); `token` is a local out parameter. The handlers go with the
+    // webview, and the filter for the requests is `rewrite_hints`'s.
+    unsafe {
+        webview.add_NavigationStarting(&starting, &mut token)?;
+        webview.add_WebResourceRequested(&requested, &mut token)
+    }
+}
+
+/// Longest a window's first request waits for the engine's answer, in
+/// milliseconds. The answer comes from the page's process, which another page
+/// can keep busy.
+const HOLD_MS: u32 = 1000;
+
+thread_local! {
+    /// The requests held, by their timer. Only the UI thread uses it.
+    static HELD: RefCell<Vec<(usize, ICoreWebView2Deferral)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Holds a request until `let_go`, or `HOLD_MS`. With no timer to be had it is
+/// not held (0, which no timer has).
+fn hold(deferral: ICoreWebView2Deferral) -> usize {
+    // SAFETY: a timer of this thread with no window; `late` is a function.
+    let id = unsafe { SetTimer(None, 0, HOLD_MS, Some(late)) };
+    HELD.with_borrow_mut(|held| held.push((id, deferral)));
+    if id == 0 {
+        let_go(id);
+    }
+    id
+}
+
+/// Lets the request held as `id` go on; nothing if it has already.
+fn let_go(id: usize) {
+    let held = HELD.with_borrow_mut(|held| held.iter().position(|(h, _)| *h == id).map(|i| held.remove(i)));
+    let Some((_, deferral)) = held else { return };
+    // SAFETY: UI thread, a timer and an owned interface of its own. Both can
+    // fail only for a timer or a webview that is gone.
+    unsafe {
+        let _ = KillTimer(None, id);
+        let _ = deferral.Complete();
+    }
+}
+
+/// # Safety
+///
+/// Only Windows calls it, for a timer of `hold`, on the thread that set it.
+unsafe extern "system" fn late(_: HWND, _: u32, id: usize, _: u32) {
+    log!("a window a page opened did not wait for its identity");
+    let_go(id);
 }
 
 /// Hooks the view's requests, those of its frames and workers too, and puts

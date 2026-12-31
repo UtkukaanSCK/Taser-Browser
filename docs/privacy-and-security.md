@@ -248,6 +248,9 @@ with WebView2 159.0.4402.78 unless said otherwise):
   names are asked for with Edge's `Sec-CH-UA`. Taser is not told of these
   requests, so it cannot replace the headers. What the frame loads or reads
   a moment later says Taser.
+- A window a page opens waits up to a second, before its page loads, for the
+  engine to take the override; should that take longer, its first script may
+  see Edge.
 - If the engine has not answered 3 seconds after Taser started, the tabs
   made until it does keep Edge's name until they are closed.
 
