@@ -4,13 +4,16 @@
 //! last bookmark has left, are listed in `bookmark-folders.json`
 //! (`{"v":1,"folders":[["Work","Docs"]]}`, see `store`). A file of its own on
 //! purpose: an older Taser rewrites `bookmarks.json` with the fields it knows
-//! and never touches this one.
+//! and never touches this one. The same file keeps the order the user gave the
+//! bookmarks bar (`order`, see `arrange`).
 //!
 //! A folder is its path: two in one place cannot share a name. The overlay
 //! never sends a path, only the number of a row or choice it was shown.
 
+use super::arrange::{Key, MAX_ORDER, Ranks};
 use super::{
-    BUDGET, Bookmark, Bookmarks, Folder, LIST_MAX, View, clean_folder, encoded_len, folder_name, shown_name, subfolder,
+    BUDGET, Bookmark, Bookmarks, Folder, LIST_MAX, View, clean, clean_folder, encoded_len, folder_name, shown_name,
+    subfolder,
 };
 use crate::app::App;
 use crate::history;
@@ -44,6 +47,9 @@ const MAX_NAME_ARG: usize = super::MAX_FOLDER_NAME * 4;
 pub struct FolderFile {
     #[serde(deserialize_with = "lenient")]
     pub folders: Vec<Vec<String>>,
+    /// Left out until the bar has been arranged.
+    #[serde(deserialize_with = "lenient_order", skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<Key>,
 }
 
 /// The paths of an array, each read on its own: one that is not an array of
@@ -51,6 +57,15 @@ pub struct FolderFile {
 fn lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Vec<String>>, D::Error> {
     let raw = Vec::<serde_json::Value>::deserialize(d)?;
     Ok(raw.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect())
+}
+
+/// The order, read the same way; what is not an array at all reads as none,
+/// so that it cannot take the folders with it.
+fn lenient_order<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Key>, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::Array(raw) => raw.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect(),
+        _ => Vec::new(),
+    })
 }
 
 impl Stored for FolderFile {
@@ -65,6 +80,18 @@ impl Stored for FolderFile {
             .filter(|f| !f.is_empty() && seen.insert(f.clone()))
             .take(MAX_FOLDERS)
             .collect();
+        // A name no folder or bookmark can have names nothing.
+        let now = history::now_secs();
+        let fit = |key: &Key| match key {
+            Key::Folder(name) => !name.is_empty() && clean_folder(&vec![name.clone()].into()).first() == Some(name),
+            Key::Link(url) => {
+                let link = Bookmark { url: url.clone(), title: String::new(), added: 0, folder: Folder::default() };
+                clean(link, now).is_some_and(|b| b.url == *url)
+            }
+        };
+        let mut seen = HashSet::new();
+        self.order.retain(|key| fit(key) && seen.insert(key.clone()));
+        self.order.truncate(MAX_ORDER);
     }
 }
 
@@ -73,7 +100,8 @@ impl Stored for FolderFile {
 pub struct Listed {
     store: Option<Store<FolderFile>>,
     paths: Vec<Folder>,
-    /// Counts the changes to `paths` (`Bookmarks::revision`).
+    order: Vec<Key>,
+    /// Counts the changes to `paths` and `order` (`Bookmarks::revision`).
     revision: u64,
 }
 
@@ -85,7 +113,9 @@ impl Listed {
     /// Reads the file (on whichever thread reads the bookmarks).
     pub fn load(&mut self) {
         if let Some(store) = &mut self.store {
-            self.paths = store.load().value.folders.into_iter().map(Folder::from).collect();
+            let file = store.load().value;
+            self.paths = file.folders.into_iter().map(Folder::from).collect();
+            self.order = file.order;
         }
     }
 
@@ -97,10 +127,23 @@ impl Listed {
         self.revision
     }
 
+    pub fn order(&self) -> &[Key] {
+        &self.order
+    }
+
+    /// Keeps a new order.
+    pub fn arrange(&mut self, order: Vec<Key>) {
+        if self.order != order {
+            self.order = order;
+            self.save();
+        }
+    }
+
     fn save(&mut self) {
         self.revision += 1;
         if let Some(store) = &mut self.store {
-            store.save(&FolderFile { folders: self.paths.iter().map(|f| f.to_vec()).collect() });
+            let folders = self.paths.iter().map(|f| f.to_vec()).collect();
+            store.save(&FolderFile { folders, order: self.order.clone() });
         }
     }
 }
@@ -223,12 +266,13 @@ impl<'a> Tree<'a, '_> {
 
 /// The list as a tree: what is in the folder at `root` (empty: the top level)
 /// and in the `open` folders under it, folders by name, bookmarks newest
-/// first. Also how many rows there are: of more than fit, each open folder
-/// shows its part. `keep`: a folder that is about to get the focus, so it has
-/// a row.
+/// first; on the top level what `order` names comes first, in its sequence.
+/// Also how many rows there are: of more than fit, each open folder shows its
+/// part. `keep`: a folder that is about to get the focus, so it has a row.
 pub fn lines<'a>(
     listed: &'a [Folder],
     items: &'a [Bookmark],
+    order: &[Key],
     open: &HashSet<Folder>,
     keep: Option<&[String]>,
     root: &[String],
@@ -257,10 +301,17 @@ pub fn lines<'a>(
             levels.entry(path).or_default().links.push(b);
         }
     }
-    for level in levels.values_mut() {
-        level.folders.sort_by_cached_key(|path| path.last().map(|name| by_name(name)));
+    let ranks = Ranks::new(order);
+    for (at, level) in &mut levels {
+        // The order is of the top level only. It is applied before the shares
+        // are cut, so what it names keeps its row.
+        let top = at.is_empty();
+        level.folders.sort_by_cached_key(|path| {
+            let rank = if top { ranks.folder(path) } else { usize::MAX };
+            (rank, path.last().map(|name| by_name(name)))
+        });
         // Stable, as `Bookmarks::list`: the later of one second comes first.
-        level.links.sort_by_key(|b| Reverse(b.added));
+        level.links.sort_by_key(|b| (if top { ranks.link(&b.url) } else { usize::MAX }, Reverse(b.added)));
     }
     let total = levels.values().map(|l| l.folders.len() + l.links.len()).sum();
     let folder_share = share(levels.values().map(|l| l.folders.len()).collect(), MAX_FOLDER_ROWS);
@@ -268,7 +319,8 @@ pub fn lines<'a>(
     let link_share = share(link_sizes, MAX_LINK_ROWS).min(LIST_MAX);
     let mut tree = Tree { levels, held, open, keep, folder_share, link_share, rows: Vec::new() };
     tree.walk(root);
-    (tree.rows, total)
+    let rows = if root.is_empty() { ranks.interleave(tree.rows) } else { tree.rows };
+    (rows, total)
 }
 
 // ------------------------------------------------------------ operations
@@ -365,6 +417,37 @@ impl Bookmarks {
             return Err(FolderError::Taken);
         }
         let new: Folder = parent.iter().cloned().chain(std::iter::once(name)).collect();
+        self.repath(path, &new)?;
+        Ok(new)
+    }
+
+    /// Moves the folder at `path` into the folder `into` with everything in
+    /// it; all or nothing. Its new path: the old one if `into` is the folder
+    /// itself or inside it.
+    pub fn move_folder(&mut self, path: &[String], into: &[String]) -> Result<Folder, FolderError> {
+        self.ensure_loaded();
+        let Some((name, parent)) = path.split_last() else { return Err(FolderError::Empty) };
+        if into.starts_with(path) || into == parent {
+            return Ok(path.into());
+        }
+        if self.name_taken(into, name, None) {
+            return Err(FolderError::Taken);
+        }
+        let new: Folder = into.iter().chain(std::iter::once(name)).cloned().collect();
+        if clean_folder(&new) != new {
+            return Err(FolderError::Deep);
+        }
+        self.repath(path, &new)?;
+        // Only now: what was listed in the moved folder stood for the one it
+        // left until here.
+        self.keep_folder(parent);
+        self.forget_gone();
+        Ok(new)
+    }
+
+    /// Gives the folder at `path` the path `new`, and with it everything in
+    /// it; all or nothing.
+    fn repath(&mut self, path: &[String], new: &Folder) -> Result<(), FolderError> {
         let to = |f: &[String]| -> Folder { new.iter().chain(&f[path.len()..]).cloned().collect() };
         let mut moved: HashMap<Folder, Folder> = HashMap::new();
         for f in self.folders.paths.iter().chain(self.file.items.iter().map(|b| &b.folder)) {
@@ -395,6 +478,16 @@ impl Bookmarks {
         }
         self.open =
             std::mem::take(&mut self.open).into_iter().map(|f| if f.starts_with(path) { to(&f) } else { f }).collect();
+        // A renamed folder of the top level keeps its place on the bar.
+        if let ([old], [name]) = (path, &new[..]) {
+            // A key left over under the new name would make two of it.
+            self.folders.order.retain(|key| !matches!(key, Key::Folder(n) if n == name));
+            for key in &mut self.folders.order {
+                if matches!(key, Key::Folder(n) if n == old) {
+                    *key = Key::Folder(name.clone());
+                }
+            }
+        }
         self.folders.save();
         if !changed.is_empty() {
             self.bytes = bytes;
@@ -403,7 +496,7 @@ impl Bookmarks {
             }
             self.save();
         }
-        Ok(new)
+        Ok(())
     }
 
     /// Deletes the folder at `path` with every folder and bookmark in it.
@@ -427,6 +520,7 @@ impl Bookmarks {
         self.folders.paths.retain(|f| !f.starts_with(path));
         // Only now: a listed folder in `path` stood for the parent until here.
         self.keep_folder(parent);
+        self.forget_gone();
         self.folders.save();
         self.open.retain(|f| !f.starts_with(path));
     }
@@ -449,8 +543,29 @@ impl Bookmarks {
         self.keep_folder(&from);
         self.bytes = bytes;
         self.file.items[i] = next;
+        self.forget_gone();
         self.save();
         Ok(())
+    }
+
+    /// Drops from the bar's order what is no longer on the top level, so that
+    /// the folders file keeps no address or name of what was deleted.
+    pub(super) fn forget_gone(&mut self) {
+        if self.folders.order.is_empty() {
+            return;
+        }
+        let top = self.file.items.iter().filter(|b| b.folder.is_empty());
+        let links: HashSet<&str> = top.map(|b| b.url.as_str()).collect();
+        let paths = self.folders.paths.iter().chain(self.file.items.iter().map(|b| &b.folder));
+        let names: HashSet<&str> = paths.filter_map(|f| f.first()).map(String::as_str).collect();
+        let before = self.folders.order.len();
+        self.folders.order.retain(|key| match key {
+            Key::Folder(name) => names.contains(name.as_str()),
+            Key::Link(url) => links.contains(url.as_str()),
+        });
+        if self.folders.order.len() != before {
+            self.folders.save();
+        }
     }
 }
 
@@ -838,7 +953,7 @@ mod tests {
     /// The tree as text: `+name(count)` closed, `-name(count)` open folders,
     /// bookmarks by title, two spaces a level.
     fn drawn(b: &Bookmarks) -> Vec<String> {
-        lines(b.folders.paths(), b.items(), &b.open, None, &[])
+        lines(b.folders.paths(), b.items(), &[], &b.open, None, &[])
             .0
             .iter()
             .map(|line| match line {
@@ -859,7 +974,7 @@ mod tests {
         assert_eq!(drawn(&b), ["-Art(2)", "  +old(1)", "  e", "+zoo(1)", "d", "a"]);
         b.toggle(path(&["Art", "old"]));
         assert_eq!(drawn(&b)[1..3], ["  -old(1)", "    c"]);
-        assert_eq!(lines(b.folders.paths(), b.items(), &b.open, None, &[]).1, 7);
+        assert_eq!(lines(b.folders.paths(), b.items(), &[], &b.open, None, &[]).1, 7);
     }
 
     #[test]
@@ -874,7 +989,7 @@ mod tests {
         let folders: [&[&str]; 4] = [&["a"], &["b"], &["c"], &[]];
         let items: Vec<Bookmark> = (0..1200).map(|i| row(i, folders[i % 4])).collect();
         let shown = |listed: &[Folder], open: &HashSet<Folder>| {
-            let (rows, total) = lines(listed, &items, open, None, &[]);
+            let (rows, total) = lines(listed, &items, &[], open, None, &[]);
             let mut links: HashMap<String, usize> = HashMap::new();
             let mut names = Vec::new();
             for line in &rows {
@@ -906,7 +1021,7 @@ mod tests {
         }
         // A closed one past them has a row while it gets the focus.
         let last = path(&["z498"]);
-        let rows = |keep| lines(&listed, &items, &open, keep, &[]).0;
+        let rows = |keep| lines(&listed, &items, &[], &open, keep, &[]).0;
         let has = |rows: &[Line]| Focus::Folder(last.clone()).row(rows).is_some();
         assert!(!has(&rows(None)));
         assert!(has(&rows(Some(&*last))));
