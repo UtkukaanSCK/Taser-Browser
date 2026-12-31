@@ -1223,7 +1223,7 @@ impl App {
         };
         // Before the first navigation, which `setup` starts.
         #[cfg(windows)]
-        self.identity.apply(&view);
+        self.identity.apply(&view, handed);
         // No half-wired tab: without its events it would never update.
         setup(&view)?;
         #[cfg(windows)]

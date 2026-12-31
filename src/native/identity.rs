@@ -96,9 +96,9 @@ impl BrowserIdentity {
     /// Sets the identity on a new content view, before its first
     /// navigation. Waits for the engine's answer, at most until `WAIT`
     /// after it was asked. A failure is logged: the view loads either way.
-    pub fn apply(&mut self, view: &WebView) {
+    pub fn apply(&mut self, view: &WebView, window: bool) {
         if let Some(identity) = self.known()
-            && let Err(e) = set(&view.webview(), identity)
+            && let Err(e) = set(&view.webview(), identity, window)
         {
             log!("the browser identity was not set, the page may see Microsoft Edge: {e}");
         }
@@ -212,7 +212,52 @@ fn try_override(tools: &DevTools, identity: Rc<Identity>, found: Answer) {
     });
 }
 
-fn set(webview: &ICoreWebView2, identity: Rc<Identity>) -> windows::core::Result<()> {
+thread_local! { static NTH: Cell<u32> = const { Cell::new(0) }; }
+
+/// DIAG: the window variants whose old contents get no protocol call.
+fn quiet(window: bool) -> bool {
+    window && matches!(NTH.get(), 2 | 4 | 5)
+}
+
+/// DIAG: a session of our own on the page, with the override in it.
+fn own_session(
+    tools: DevTools,
+    webview: ICoreWebView2,
+    method: &'static str,
+    params: String,
+    done: impl FnOnce(String) + 'static,
+) {
+    let t = tools.clone();
+    tools.call("Target.getTargetInfo", "{}", move |r| {
+        let id = r.as_deref().and_then(|r| serde_json::from_str::<serde_json::Value>(r).ok());
+        let id = id.and_then(|v| v.pointer("/targetInfo/targetId").and_then(|v| v.as_str()).map(str::to_owned));
+        let Some(id) = id else { return done(format!("no target {r:?}")) };
+        let ask = serde_json::json!({ "targetId": id, "flatten": true }).to_string();
+        t.call("Target.attachToTarget", &ask, move |r| {
+            let Some(session) = r.as_deref().and_then(attached_session) else {
+                return done(format!("no session {r:?}"));
+            };
+            let (cell, finish) = crate::native::once(done);
+            drop(cell);
+            let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, json| {
+                finish(format!("{result:?} {json}"));
+                Ok(())
+            }));
+            let Ok(webview) = webview.cast::<ICoreWebView2_11>() else { return };
+            // SAFETY: as elsewhere here.
+            let _ = unsafe {
+                webview.CallDevToolsProtocolMethodForSession(
+                    &HSTRING::from(session),
+                    &HSTRING::from(method),
+                    &HSTRING::from(params),
+                    &handler,
+                )
+            };
+        });
+    });
+}
+
+fn set(webview: &ICoreWebView2, identity: Rc<Identity>, window: bool) -> windows::core::Result<()> {
     // SAFETY: UI thread, owned interfaces (module docs of `native`).
     let settings = unsafe { webview.Settings()?.cast::<ICoreWebView2Settings2>()? };
     let mut own = PWSTR::null();
@@ -224,7 +269,9 @@ fn set(webview: &ICoreWebView2, identity: Rc<Identity>) -> windows::core::Result
     unsafe { settings.SetUserAgent(&user_agent)? };
     let tools = DevTools::of(webview.clone());
     let refused = Rc::new(Cell::new(false));
-    tools.call("Emulation.setUserAgentOverride", identity.params(), put_back(settings, own, refused.clone()));
+    if !quiet(window) {
+        tools.call("Emulation.setUserAgentOverride", identity.params(), put_back(settings, own, refused.clone()));
+    }
     rewrite_hints(webview, identity.clone(), refused.clone())?;
     // Without sessions there is no override to give an attached target,
     // and attaching alone would make workers say Edge.
@@ -256,7 +303,9 @@ fn set(webview: &ICoreWebView2, identity: Rc<Identity>) -> windows::core::Result
             .GetDevToolsProtocolEventReceiver(w!("Target.attachedToTarget"))?
             .add_DevToolsProtocolEventReceived(&handler, &mut token)?;
     }
-    tools.call("Target.setAutoAttach", AUTO_ATTACH, report("Target.setAutoAttach"));
+    if !quiet(window) {
+        tools.call("Target.setAutoAttach", AUTO_ATTACH, report("Target.setAutoAttach"));
+    }
     Ok(())
 }
 
@@ -267,7 +316,6 @@ fn set(webview: &ICoreWebView2, identity: Rc<Identity>) -> windows::core::Result
 fn set_in_window(webview: &ICoreWebView2, identity: Rc<Identity>) -> windows::core::Result<()> {
     const OVERRIDE: &str = "Emulation.setUserAgentOverride";
     let tools = DevTools::of(webview.clone());
-    thread_local! { static NTH: Cell<u32> = const { Cell::new(0) }; }
     let nth = NTH.replace(NTH.get() + 1);
     let t0 = Instant::now();
     #[cfg(feature = "selftest")]
@@ -283,13 +331,14 @@ fn set_in_window(webview: &ICoreWebView2, identity: Rc<Identity>) -> windows::co
             unsafe { args.Uri(&mut uri)? };
         }
         say(format!("starting {}", take_pwstr(uri)));
-        if nth != 4 {
+        if matches!(nth, 2 | 5) {
             now.call(OVERRIDE, ours.params(), move |r| say(format!("starting override {r:?}")));
         }
         now.call("Target.setAutoAttach", AUTO_ATTACH, report("Target.setAutoAttach"));
         Ok(())
     }));
     let held = Cell::new(false);
+    let webview2 = webview.clone();
     let settings = {
         // SAFETY: as elsewhere here.
         unsafe { webview.Settings()?.cast::<ICoreWebView2Settings2>()? }
@@ -307,29 +356,31 @@ fn set_in_window(webview: &ICoreWebView2, identity: Rc<Identity>) -> windows::co
         if context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT && !held.replace(true) {
             // SAFETY: as above.
             let id = hold(unsafe { args.GetDeferral()? });
-            if nth == 3 {
-                // SAFETY: as above.
-                unsafe { settings.SetUserAgent(&HSTRING::from(format!("{} ", identity.user_agent())))? };
-                // SAFETY: as above.
-                unsafe { settings.SetUserAgent(&HSTRING::from(identity.user_agent()))? };
-            }
-            let name = if nth == 2 { "Network.setUserAgentOverride" } else { OVERRIDE };
-            let again = tools.clone();
-            tools.call(name, identity.params(), move |r| {
-                say(format!("held override {r:?}"));
-                match nth {
-                    1 => {}
-                    5 => again.call(
-                        "Runtime.evaluate",
-                        r#"{"expression":"location.href+' '+navigator.userAgent+JSON.stringify(navigator.userAgentData)"}"#,
-                        move |r| {
-                            say(format!("page says {r:?}"));
-                            let_go(id);
-                        },
-                    ),
-                    _ => let_go(id),
+            let _ = &settings;
+            let params = identity.params().to_owned();
+            let look = tools.clone();
+            let done = move |r: String| {
+                say(format!("held {r}"));
+                let_go(id);
+                look.call(
+                    "Runtime.evaluate",
+                    r#"{"expression":"location.href+' '+navigator.userAgent+JSON.stringify(navigator.userAgentData)"}"#,
+                    move |r| say(format!("page says {r:?}")),
+                );
+            };
+            match nth {
+                0 | 4 => own_session(tools.clone(), webview2.clone(), OVERRIDE, params, done),
+                3 => own_session(tools.clone(), webview2.clone(), "Network.setUserAgentOverride", params, done),
+                1 => {
+                    let again = tools.clone();
+                    tools.call(OVERRIDE, r#"{"userAgent":""}"#, move |r| {
+                        say(format!("cleared {r:?}"));
+                        again.call(OVERRIDE, &params, move |r| done(format!("{r:?}")));
+                    });
                 }
-            });
+                2 => tools.call(OVERRIDE, &params, move |r| done(format!("{r:?}"))),
+                _ => done("not held".into()),
+            }
         }
         Ok(())
     }));

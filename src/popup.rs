@@ -239,7 +239,7 @@ pub fn open(app: &mut App, id: &str, path: &str, right: f64) {
     let (autofill, passwords) = app.settings.value.page_offers(false);
     // An extension's page talks to sites too.
     #[cfg(windows)]
-    app.identity.apply(&view);
+    app.identity.apply(&view, false);
     let ready = native::harden_content(&view).is_ok()
         && native::apply_content_settings(&view, autofill, passwords).is_ok()
         && native::attach_popup_policy(&view).is_ok()
