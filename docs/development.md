@@ -124,6 +124,20 @@ Windows-only. That job does not block a pull request yet
 in-app self-test runs in a workflow of its own, `selftest.yml` ("The self-test on a hosted
 runner" below).
 
+**Asking Claude on GitHub.** `.github/workflows/claude.yml` runs
+[Claude Code Action](https://github.com/anthropics/claude-code-action) when
+the repository owner writes "@claude" and a task in a new issue, a comment or
+a review. Nobody else can start it, and it skips pull requests from forks. It
+runs on Linux, so it can lint for Windows but not run the tests; the
+workflows above do that on its pull request. It needs two things once, from
+the owner:
+
+1. The [Claude GitHub App](https://github.com/apps/claude) installed on the
+   repository.
+2. A repository secret named `CLAUDE_CODE_OAUTH_TOKEN`, with the token that
+   `claude setup-token` prints. To pay by API use instead, name the secret
+   `ANTHROPIC_API_KEY` and give it to `anthropic_api_key` in the workflow.
+
 Every `unsafe` block in `src/native/` has a `// SAFETY:` comment saying
 why it is sound, and every `unsafe fn` a `# Safety` section; the module
 denies `clippy::undocumented_unsafe_blocks`, `clippy::missing_safety_doc`
@@ -303,7 +317,7 @@ distributed.** A normal build has neither the fake nor that policy.
 #### Suites
 
 The steps are one script: most check what the step before did. They are cut
-into fifty-one suites, runs of consecutive steps that each start right after a step
+into fifty-three suites, runs of consecutive steps that each start right after a step
 that leaves one tab and a window of 1200x800, with no overlay open, except
 `policy`: step 211 leaves a second tab with the print preview up, and
 `policy`'s first step (212) closes it; `tab-search`: the full run arrives
@@ -311,7 +325,7 @@ from `settings` with a second tab and an overlay page up, and its first step
 (377) clears them; `language`: step 399 leaves two tabs and the list up,
 and its first step (400) closes them; `downloads`: step 416 leaves two
 tabs, and its first step (417) closes the second; and `windows`: its first step (422)
-clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves, and `bookmark-folders`' (877), `address-basics`' (901), `tab-actions`' (949), `full-page`'s (980), `passwords`' (994), `back-forward`'s (1004), `clear-range`'s (1015), `smooth-tabs`' (1023), `parallel-download`'s (1027), `browser-import`'s (1029), `newtab-look`'s (1040), `theme`'s (1052), `shortcuts`' (1063), `bookmarks-bar`'s (1076), `toolbar-buttons`' (1092), `wallpapers`' (1111), `customize`'s (1128) and `split-view`'s (1166) close any they find. `SUITES` in `src/selftest.rs` lists
+clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves, and `bookmark-folders`' (877), `address-basics`' (901), `tab-actions`' (949), `full-page`'s (980), `passwords`' (994), `back-forward`'s (1004), `clear-range`'s (1015), `smooth-tabs`' (1023), `parallel-download`'s (1027), `browser-import`'s (1029), `newtab-look`'s (1040), `theme`'s (1052), `shortcuts`' (1063), `bookmarks-bar`'s (1076), `toolbar-buttons`' (1092), `wallpapers`' (1111), `customize`'s (1128), `bookmarks-drag`'s (1165), `webrtc`'s (1185) and `split-view`'s (1190) close any they find. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -367,8 +381,10 @@ sum of the `checks`, which a unit test keeps.
 | `bookmarks-bar` | 1076-1091 | the compact density and the bookmarks bar, with made-up bookmarks: the lower rows with every click area of the tab bar and the toolbar 24 px or more and the page right under them; the bar under the toolbar, folders first and then the newest, what does not fit in the overflow list; Esc back to the bar; a folder's list; the button saying while its list is open; new site icons on the same buttons; an item's menu and its Open; Ctrl+Shift+B off and on; the arrows, Home and End; a panel and an extension popup closed when the rows change; "only on the new tab page" hidden on another page, shown on a new tab and gone when it goes to an address; the defaults saved again | 22 | not measured |
 | `toolbar-buttons` | 1092-1110 | which toolbar buttons show, with two windows and an extension with a popup: Home turned off and moved on the settings page's controls, saved and drawn in both windows, the keyboard staying on the button and the move announced; the extensions button moved left of the address bar and then turned off while shown; a made-up download showing the button that is turned off, which stays while it is paused and goes when it ends; "Back to default" restoring both windows; then, in one window, the menu's two rows standing in: "Extension pop-ups" opening a list that stays up with the keyboard in it, Esc giving it back to the menu button, and "Home page" going home | 16 | not measured |
 | `wallpapers` | 1111-1127 | the ready wallpapers, from one tab and a new tab page: one chosen in the settings page's gallery, saved, switching the theme color to "Match the background" and reaching the strip and the new tab page, whose parts line up as one picture (by their boxes, in horizontal and in vertical tabs); the page refused the image from `xb.ui`; the light and the dark scrim; the switch taking it off the strip and leaving it on the page; none in a private window's strip; a made-up picture of your own worn and continued the same way and giving the theme its color; "Back to default"; screenshots of the strip and the page for a person to judge | 18 | not measured |
-| `customize` | 1128-1165 | the "Customize" panel, from one tab and a new tab page: the strip button, there beside a new tab page only; the panel docked at the right with the page beside it and the keyboard on its title; dark, the density and a wallpaper chosen there showing on the page and the strip at once; staying up through those and beside the tab column; a narrow window scrolling it; Esc and the close button giving the keyboard back to the button that opened it; the menu's row opening a new tab page first; a tab switch and leaving the new tab page closing it; a picture of your own taken without the file dialog while it is up; "Back to default" keeping that picture; suggestions and the downloads page taking its place; "All settings" bringing a settings tab left at another part to "Appearance"; the same in a private window, whose panel a choice made in the first window redraws; screenshots light, dark, with vertical tabs and narrow; then the last tab closes | 29 | not measured |
-| `split-view` | 1166-1221 | two tabs side by side: joined from the tab menu; both pages shown inside their outlines with the divider between them; a press in the other page (the message sent by script) making its tab active and the address field following; the shortcut to the other side; the divider moved by the command, a double click and the arrow keys; switching away and back; screenshots in dark and light, the active pane's outline thicker; the pair in the session file; a narrow window showing the active page alone; full screen; closing one half; a second window's pair closed with it and brought back with Ctrl+Shift+T; focus without a press changing nothing and the keyboard handed back (to the page, the address bar with what was half typed in it, an open quit question, an open menu), each take, made by the app on the page's view, shown to have raised a focus event and to have had a keyboard to take; `focus()` called by the pane's opener leaving the keyboard with the active page (WebView2 moves nothing for it); keys pressed in the other pane ignored; a pane that keeps taking the keyboard separated, and the tab not holding it when the opener calls `focus()` once it is out of sight; a window the other pane opens with a gesture and no press staying behind; the "Customize" panel opened beside a pair, which leaves the new tab page alone with the panel at its right and the keyboard staying in the panel when the other half's view is focused, both pages back when it closes; then the last tabs close | 48 | not measured |
+| `customize` | 1128-1164 | the "Customize" panel, from one tab and a new tab page: the strip button, there beside a new tab page only; the panel docked at the right with the page beside it and the keyboard on its title; dark, the density and a wallpaper chosen there showing on the page and the strip at once; staying up through those and beside the tab column; a narrow window scrolling it; Esc and the close button giving the keyboard back to the button that opened it; the menu's row opening a new tab page first; a tab switch and leaving the new tab page closing it; a picture of your own taken without the file dialog while it is up; "Back to default" keeping that picture; suggestions and the downloads page taking its place; "All settings" bringing a settings tab left at another part to "Appearance"; the same in a private window, whose panel a choice made in the first window redraws; screenshots light, dark, with vertical tabs and narrow; it ends on its own tab, the look as before | 29 | not measured |
+| `bookmarks-drag` | 1165-1184 | dragging on the bookmarks bar, with made-up bookmarks and drag events made in the strip (no real pointer): items and the page's icon draggable, the mark where an item lands, a reorder drawn and saved, a folder outlined and an item moved into it, a cancelled drag, a dropped link and the page's icon bookmarked, a `javascript:` link refused and the message line saying so, a drop elsewhere on the strip stopped, "Move left" from the item's menu with the keyboard staying on the item, the order in the file | 15 | not measured |
+| `webrtc` | 1185-1189 | the "Network address in calls (WebRTC)" setting, from one tab: standard at first, each choice clicked on the settings page held and saved in `settings.json`, the page drawn from it, and standard again. What a choice does to a page needs a restart and is not in it | 5 | not measured |
+| `split-view` | 1190-1245 | two tabs side by side: joined from the tab menu; both pages shown inside their outlines with the divider between them; a press in the other page (the message sent by script) making its tab active and the address field following; the shortcut to the other side; the divider moved by the command, a double click and the arrow keys; switching away and back; screenshots in dark and light, the active pane's outline thicker; the pair in the session file; a narrow window showing the active page alone; full screen; closing one half; a second window's pair closed with it and brought back with Ctrl+Shift+T; focus without a press changing nothing and the keyboard handed back (to the page, the address bar with what was half typed in it, an open quit question, an open menu), each take, made by the app on the page's view, shown to have raised a focus event and to have had a keyboard to take; `focus()` called by the pane's opener leaving the keyboard with the active page (WebView2 moves nothing for it); keys pressed in the other pane ignored; a pane that keeps taking the keyboard separated, and the tab not holding it when the opener calls `focus()` once it is out of sight; a window the other pane opens with a gesture and no press staying behind; the "Customize" panel opened beside a pair, which leaves the new tab page alone with the panel at its right and the keyboard staying in the panel when the other half's view is focused, both pages back when it closes; then the last tabs close | 48 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -390,7 +406,7 @@ too, unless it starts at step 0, which checks the state of the process start)
 is entered first (`enter` in `src/selftest.rs`): one tab on example.net, a
 window of 1200x800 neither minimized nor maximized, no overlay open and none
 of the update steps' stand-ins, launches going to the recorder. A suite with
-`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`, `close-zoom-save`, `pip-screenshot`, `reader-view`, `small-gaps`, `containers`, `gesture-pins`, `address-basics`, `tab-actions`, `full-page`, `theme`, `bookmarks-bar`, `toolbar-buttons`, `customize`, `split-view`:
+`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`, `close-zoom-save`, `pip-screenshot`, `reader-view`, `small-gaps`, `containers`, `gesture-pins`, `address-basics`, `tab-actions`, `full-page`, `theme`, `bookmarks-bar`, `toolbar-buttons`, `customize`, `bookmarks-drag`, `split-view`:
 their steps open the overlay's pages) also gets the overlay built and its page
 loaded, as a step sends the overlay scripts at once, and before its first page
 has loaded they are lost. The other seven (`navigation`, `tabs`, `page-tools`, `session`, `downloads`, `windows`, `defaults`)
@@ -448,7 +464,7 @@ a live host. This is Chromium's `--host-resolver-rules`, as the v0.3 design
 spike used it (`docs/v0.3-design.md`), with `--ignore-certificate-errors-spki-list`
 beside it. `ui::build` adds both to the WebView2 environment's arguments in a
 self-test build only; the release build's arguments are `ui::BROWSER_ARGS`
-alone. The UI webview creates the one environment that content tabs, the
+and the switch of the WebRTC setting, if one was chosen. The UI webview creates the one environment that content tabs, the
 overlay, popups and extension pages reuse (one browser process per user data
 folder), so those arguments reach all of them. The servers are bound before
 that webview is made, because the arguments name their ports.
@@ -996,6 +1012,7 @@ language is a table, a `Language` variant and its cases in
 | `src/bookmarks.rs` | bookmarks file (re-checked on load, read off the UI thread), star state, Ctrl+D editor, Ctrl+Shift+O list with import and export, bookmarks as a suggestion source |
 | `src/bookmarks/folders.rs` | bookmark folders: `bookmark-folders.json`, the list as a tree, making, renaming and deleting, the editor's choices, the `bm-folder-*` commands (`FolderCmd`) |
 | `src/bookmarks/bar.rs` | the bookmarks bar: its items per window, the folder and overflow lists, the item menu, Ctrl+Shift+B, the `bm-bar-*` commands (`BarCmd`) |
+| `src/bookmarks/arrange.rs` | the bar's order as the user arranged it: the moves and drops that change it |
 | `src/bookmarks_html.rs` | the Netscape bookmark HTML file: a capped parser for imports, the writer for exports |
 | `src/browsers.rs` | the browsers that can be imported from (a closed list), where their profiles are and which are there; Setup uses it too |
 | `src/import.rs` | importing from another browser: when it runs, what is kept for a later start, the store installs, the message |
@@ -1074,7 +1091,7 @@ language is a table, a `Language` variant and its cases in
 | `CONTRIBUTING.md` | how to build, check and send a change |
 | `ROADMAP.md` | what is planned next, as outcomes |
 | `rust-toolchain.toml` | the exact Rust release CI and releases build with, its components and target; `rust-version` in `Cargo.toml` is the oldest one the `msrv` job still builds with |
-| `.github/workflows/` | `ci.yml` lint and tests on Windows, the `msrv` build with the oldest Rust, and Taser's lint and tests on macOS; `release.yml` a draft release for a `v*` tag |
+| `.github/workflows/` | `ci.yml` lint and tests on Windows, the `msrv` build with the oldest Rust, and Taser's lint and tests on macOS; `release.yml` a draft release for a `v*` tag; `claude.yml` Claude's answers to "@claude" |
 | `.github/dependabot.yml` | weekly, grouped update pull requests for Cargo (the WebView stack apart) and GitHub Actions, a week after each release (security updates at once) |
 | `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/` | pull request and issue forms |
 | `.github/CODEOWNERS`, `.github/rulesets/` | who reviews pull requests; the branch and tag rules to import in the repository settings |

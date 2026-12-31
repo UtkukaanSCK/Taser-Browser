@@ -29,7 +29,10 @@ version's section into its GitHub release.
 - A bookmarks bar under the toolbar (Settings, "Appearance", or Ctrl+Shift+B):
   always, only on the new tab page, or never (the default). Folders open as a
   list, what does not fit is behind "»", and a right click has the list's
-  actions. Items cannot be reordered by dragging.
+  actions.
+- Arrange the bookmarks bar: drag an item along it or onto one of its folders,
+  or use "Move left" and "Move right" in its menu. Drop the page's icon from
+  the address bar, or a link, on the bar to bookmark it there.
 - A compact density under Settings, "Appearance": a lower tab bar and toolbar,
   so the page gets more room. Click areas stay at least 24 by 24 px.
 - A theme color and a corner shape under Settings, "Appearance": the default
@@ -56,6 +59,10 @@ version's section into its GitHub release.
   colour or a picture behind it, the name, clock, search box, most visited and
   bookmarks each shown or hidden, one to three rows, and up to 20 shortcuts
   you add yourself.
+- "Network address in calls (WebRTC)" in Settings under "Privacy": keep your
+  computer's local network address from sites, or let calls go only through a
+  proxy or relay, where they may fail. It takes effect after a restart, and
+  sites still see your public address.
 
 ### Changed
 

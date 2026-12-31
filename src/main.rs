@@ -495,7 +495,7 @@ mod tests {
         assert!(busy.starts_with("The previous Taser session has not fully closed yet"), "{busy}");
         let (key, other) = startup_error(&webview2_error(0x8007_139F));
         assert_eq!(key, "startup.other-options");
-        assert!(other.starts_with("Another version of Taser is running"), "{other}");
+        assert!(other.starts_with("The previous Taser is still closing"), "{other}");
         assert!(!other.contains("not fully closed") && !other.contains("Runtime"), "{other}");
         let (key, missing) = startup_error(&webview2_error(0x8007_0002));
         assert_eq!(key, "startup.no-runtime");

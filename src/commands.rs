@@ -415,6 +415,10 @@ mod tests {
         assert_eq!(SettingsCmd::parse_message("st-autofill:0"), Some(SettingsCmd::Autofill(false)));
         assert_eq!(SettingsCmd::parse_message("st-https:0"), Some(SettingsCmd::HttpsOnly(false)));
         assert_eq!(SettingsCmd::parse_message("st-gpc:1"), Some(SettingsCmd::Gpc(true)));
+        assert_eq!(
+            SettingsCmd::parse_message("st-webrtc:hide-local"),
+            Some(SettingsCmd::WebRtc(crate::settings::WebRtc::HideLocal))
+        );
         assert_eq!(SettingsCmd::parse_message("st-exitclear:1"), Some(SettingsCmd::ExitClear(true)));
         assert_eq!(SettingsCmd::parse_message("st-exitcache:0"), Some(SettingsCmd::ExitCache(false)));
         assert_eq!(
@@ -512,6 +516,8 @@ mod tests {
             "st-delpasswords:1",
             "st-strip:2",
             "st-gpc",
+            "st-webrtc",
+            "st-webrtc:hide-local --x",
             "st-folder",
             "st-theme:dark",
             "st-exitclear",

@@ -448,7 +448,7 @@ impl App {
                 &window,
                 context,
                 #[cfg(windows)]
-                None,
+                ui::Environment::New(settings.value.webrtc),
                 &proxy,
                 WinId::FIRST,
                 // No tab yet: a bar for the new tab page only comes with the
@@ -462,13 +462,14 @@ impl App {
             )
         };
         // Right after a previous instance exits, its WebView2 browser
-        // processes may still hold the profile for a moment (ERROR_BUSY).
-        // Retry briefly instead of failing to start.
+        // processes may still hold the profile for a moment (ERROR_BUSY), or
+        // still run with the arguments of before a change of the WebRTC
+        // setting (ERROR_INVALID_STATE). Retry instead of failing to start.
         let mut ui = build(&mut context);
         let mut tries = 0;
         // (After a crash / hard kill the lock lasts ~30 s; then main() shows
         // an explanatory dialog rather than a blank window.)
-        while tries < 25 && ui.as_ref().is_err_and(|e| native::profile_busy(e).is_some()) {
+        while ui.as_ref().is_err_and(|e| native::profile_busy(e).is_some_and(|busy| tries < busy.tries())) {
             tries += 1;
             native::destroy_children(&window);
             std::thread::sleep(std::time::Duration::from_millis(100));
@@ -628,7 +629,7 @@ impl App {
             &window,
             &mut self.context,
             #[cfg(windows)]
-            Some(&self.environment),
+            ui::Environment::Shared(&self.environment),
             &self.proxy,
             id,
             ui_rect(size, side > 0.0, rows),
