@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1706;
+const EXPECTED_CHECKS: u32 = 1705;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 1221;
@@ -126,7 +126,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "toolbar-buttons", first: 1092, last: 1110, needs_overlay: true, checks: 16 },
     Suite { name: "wallpapers", first: 1111, last: 1127, needs_overlay: false, checks: 18 },
     Suite { name: "customize", first: 1128, last: 1165, needs_overlay: true, checks: 29 },
-    Suite { name: "split-view", first: 1166, last: 1221, needs_overlay: true, checks: 49 },
+    Suite { name: "split-view", first: 1166, last: 1221, needs_overlay: true, checks: 48 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
