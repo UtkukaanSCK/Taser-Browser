@@ -1,0 +1,62 @@
+# Claude Code (anthropics/claude-code-action): the repository owner writes
+# "@claude" and a task in a new issue, a comment or a review, and Claude
+# answers there. A change it makes goes to a claude/* branch or to the
+# pull request's own branch; `master` stays behind its ruleset
+# (.github/rulesets/).
+#
+# The repository is public, so:
+# - Only the owner starts it. The run spends the owner's Claude account, and
+#   anyone can write a comment. The action checks write access again itself.
+# - The job's own token can only read. Claude writes with the short-lived
+#   token of the Claude GitHub App, which the action asks for with
+#   `id-token: write`.
+# - The action skips pull requests from forks (its default).
+#
+# GitHub reads this file from `master` for comments and issues, so a change
+# here works only once it is merged. Setup: docs/development.md "Asking
+# Claude on GitHub".
+name: Claude
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+  pull_request_review:
+    types: [submitted]
+  issues:
+    types: [opened]
+
+permissions: {}
+
+jobs:
+  claude:
+    if: >-
+      github.actor == github.repository_owner && (
+        contains(github.event.comment.body, '@claude') ||
+        contains(github.event.review.body, '@claude') ||
+        (github.event_name == 'issues' &&
+          (contains(github.event.issue.body, '@claude') ||
+           contains(github.event.issue.title, '@claude')))
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      actions: read # the results of a pull request's checks
+      id-token: write # the Claude GitHub App's token, nothing in this repository
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Clippy for the Windows target runs on Linux (CLAUDE.md "Checking a
+      # change"); the tests and the self-test do not.
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # No attribution trailer in commits.
+          settings: '{"attribution": {"commit": "", "pr": ""}}'

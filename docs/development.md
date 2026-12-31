@@ -124,6 +124,20 @@ Windows-only. That job does not block a pull request yet
 in-app self-test runs in a workflow of its own, `selftest.yml` ("The self-test on a hosted
 runner" below).
 
+**Asking Claude on GitHub.** `.github/workflows/claude.yml` runs
+[Claude Code Action](https://github.com/anthropics/claude-code-action) when
+the repository owner writes "@claude" and a task in a new issue, a comment or
+a review. Nobody else can start it, and it skips pull requests from forks. It
+runs on Linux, so it can lint for Windows but not run the tests; the
+workflows above do that on its pull request. It needs two things once, from
+the owner:
+
+1. The [Claude GitHub App](https://github.com/apps/claude) installed on the
+   repository.
+2. A repository secret named `CLAUDE_CODE_OAUTH_TOKEN`, with the token that
+   `claude setup-token` prints. To pay by API use instead, name the secret
+   `ANTHROPIC_API_KEY` and give it to `anthropic_api_key` in the workflow.
+
 Every `unsafe` block in `src/native/` has a `// SAFETY:` comment saying
 why it is sound, and every `unsafe fn` a `# Safety` section; the module
 denies `clippy::undocumented_unsafe_blocks`, `clippy::missing_safety_doc`
@@ -1073,7 +1087,7 @@ language is a table, a `Language` variant and its cases in
 | `CONTRIBUTING.md` | how to build, check and send a change |
 | `ROADMAP.md` | what is planned next, as outcomes |
 | `rust-toolchain.toml` | the exact Rust release CI and releases build with, its components and target; `rust-version` in `Cargo.toml` is the oldest one the `msrv` job still builds with |
-| `.github/workflows/` | `ci.yml` lint and tests on Windows, the `msrv` build with the oldest Rust, and Taser's lint and tests on macOS; `release.yml` a draft release for a `v*` tag |
+| `.github/workflows/` | `ci.yml` lint and tests on Windows, the `msrv` build with the oldest Rust, and Taser's lint and tests on macOS; `release.yml` a draft release for a `v*` tag; `claude.yml` Claude's answers to "@claude" |
 | `.github/dependabot.yml` | weekly, grouped update pull requests for Cargo (the WebView stack apart) and GitHub Actions, a week after each release (security updates at once) |
 | `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/` | pull request and issue forms |
 | `.github/CODEOWNERS`, `.github/rulesets/` | who reviews pull requests; the branch and tag rules to import in the repository settings |
