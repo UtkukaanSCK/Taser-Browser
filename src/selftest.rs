@@ -13212,10 +13212,7 @@ fn serve_privacy_page() -> std::io::Result<u16> {
         } else if target.starts_with("/id-worker.js") {
             ("text/javascript", IDENTITY_WORKER)
         } else {
-            (
-                "text/html",
-                "<!doctype html><title>Privacy</title><script>window.xbfirst=navigator.userAgent+navigator.userAgentData.brands.map((b)=>b.brand)</script><body>privacy<img src=\"/gpc-img\"></body>",
-            )
+            ("text/html", "<!doctype html><title>Privacy</title><body>privacy<img src=\"/gpc-img\"></body>")
         };
         let _ = write!(
             stream,
@@ -28279,11 +28276,10 @@ fn identity_step(app: &mut App, n: u32) {
             }
         }
         1168 => {
-            for (id, v) in &app.win().views {
-                let id = *id;
+            for (_, v) in &app.win().views {
                 let _ = v.evaluate_script_with_callback(
-                    "location.href + ' first ' + window.xbfirst + window.xbid + ' now ' + navigator.userAgent + JSON.stringify(navigator.userAgentData.brands)",
-                    move |r| trace(&format!("DIAG tab {id}: {r}")),
+                    "location.href + ' first ' + window.xbid + ' frame ' + window.xbframe + ' now ' + navigator.userAgent + navigator.userAgentData.brands.map((b) => b.brand)",
+                    move |r| trace(&format!("DIAG tab {r}")),
                 );
             }
             let sent: Vec<_> = identity_sent().into_iter().filter(|h| h.starts_with("/id-window")).collect();
@@ -28309,10 +28305,6 @@ fn identity_step(app: &mut App, n: u32) {
         }
         1170 => {
             let view = private_window(app).and_then(|p| view_in(app, p));
-            if let Some(v) = view {
-                let _ =
-                    v.evaluate_script_with_callback("window.xbfirst", |r| trace(&format!("DIAG private first {r}")));
-            }
             eval(view, "identity-seen-in-a-private-tab", IDENTITY_JS, |r| {
                 check_identity("identity-seen-in-a-private-tab", &r);
             });
