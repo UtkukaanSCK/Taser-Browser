@@ -219,11 +219,12 @@ impl App {
     }
 
     /// The keyboard went into the page or reader view of tab `id`. For a tab
-    /// that is not the active one, and without a press, it is undone: a page
-    /// can call `focus()` on a window it opened with nobody touching anything,
-    /// and would become the tab in the address bar, under what the user is
-    /// typing. A screen reader's focus alone does not switch either; the
-    /// other-pane shortcut and the tab strip do.
+    /// that is not the active one, and without a press, it is undone: the tab
+    /// would become the one in the address bar, under what the user is typing.
+    /// (WebView2 has not been seen to let a page do this, by its opener's
+    /// `focus()` or its own; that is not relied on.) A screen reader's focus
+    /// alone does not switch either; the other-pane shortcut and the tab strip
+    /// do.
     pub fn on_view_focused(&mut self, id: TabId) {
         #[cfg(feature = "selftest")]
         if self.win().tabs.active() != Some(id) {

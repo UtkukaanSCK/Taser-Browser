@@ -326,9 +326,11 @@ pen), in its page, reader view or settings page, makes its tab the active
 one. So do the "Go to the other side of split view" shortcut and choosing the
 tab in the strip, which are the ways in from the keyboard. The keyboard going
 into the other pane by itself does not switch, and neither does a screen
-reader's focus: a page can call `focus()` on a window it opened with nobody
-touching anything, and would become the tab in the address bar, under what is
-being typed.
+reader's focus: a page that got the keyboard with nobody touching anything
+would become the tab in the address bar, under what is being typed. In the
+WebView2 the self-test runs on, a page has not been seen to do that: `focus()`
+from the page that opened it, its own `focus()`, a field with `autofocus` and a
+navigation all left the keyboard where it was. Taser does not rely on it.
 
 Taser hands such a keyboard back, after the other pane has had it for a
 moment: to an open menu or question if that had it last, which stays open,
