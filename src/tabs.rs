@@ -187,10 +187,10 @@ impl Tab {
     /// The tab's webview was given to the page that asked for it (see
     /// `pending`). A tab opened in the `background` has nothing else to be
     /// told apart by, so its strip label names the address until the page
-    /// has a title.
+    /// has a title (an empty window has none to name).
     pub fn hand_over(&mut self, background: bool) {
         let asked = std::mem::replace(&mut self.url, crate::url::BLANK.to_owned());
-        if background {
+        if background && asked != crate::url::BLANK {
             self.title = placeholder_title(&asked);
         }
         self.pending = Some(asked);
