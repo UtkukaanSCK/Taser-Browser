@@ -990,6 +990,10 @@ mod tests {
         tab.title = "A page".into();
         tab.set_url("https://a.example/".into());
         assert_eq!(tab.title, "A page", "a title of the page's own stays");
+        let id = t.add(crate::url::BLANK, Placement::End);
+        let tab = t.get_mut(id).unwrap();
+        tab.hand_over(true);
+        assert_eq!(tab.title, "", "an empty window has no address to name");
     }
 
     fn order(t: &Tabs) -> Vec<TabId> {

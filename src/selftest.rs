@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1725;
+const EXPECTED_CHECKS: u32 = 1739;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1245;
+const FINAL_STEP: u32 = 1253;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -128,7 +128,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "customize", first: 1128, last: 1164, needs_overlay: true, checks: 29 },
     Suite { name: "bookmarks-drag", first: 1165, last: 1184, needs_overlay: true, checks: 15 },
     Suite { name: "webrtc", first: 1185, last: 1189, needs_overlay: false, checks: 5 },
-    Suite { name: "split-view", first: 1190, last: 1245, needs_overlay: true, checks: 48 },
+    Suite { name: "split-view", first: 1190, last: 1244, needs_overlay: true, checks: 46 },
+    Suite { name: "empty-windows", first: 1245, last: 1253, needs_overlay: false, checks: 16 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1611,7 +1612,15 @@ const DELAYS: &[u64] = &[
     500, // 1242 check one page and the panel; the hidden half's view (gate: the panel up)
     500, // 1243 check the panel has the keyboard; close it (gate: scripts answered)
     500, // 1244 check both pages; separate (gate: the panes drawn)
-    900, // 1245 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 1245 one tab; the two popup servers; the opener page (gate: one window, idle)
+    300, // 1246 check an empty window without a click is refused; open one (gate: the page loaded)
+    300, // 1247 check the empty tab is the page's window; send it to an address (gate: the tab there, idle)
+    300, // 1248 check its page is there and linked; tell it to close (gate: its page in, its message in)
+    300, // 1249 check the opener is back; an empty window sent to an address privacy cleans (gate: tab gone)
+    300, // 1250 check the cleaned address; an empty window that cannot be held (gate: the cleaned page loaded)
+    300, // 1251 check null and no tab; an address no page may open (gate: the page's `window.open` answered)
+    300, // 1252 check it opened nothing, or an empty tab (gate: the page's `window.open` answered)
+    900, // 1253 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -1962,7 +1971,7 @@ fn recall(key: &'static str) -> i64 {
 /// URLs the gesture page tries to open; only the last is a web URL.
 const GESTURE_URLS: [&str; 6] = [
     "file:///C:/Windows/win.ini",
-    "about:blank",
+    "data:text/plain,hi",
     "data:text/html,hi",
     "xb://ui/index.html",
     "ftp://example.com/",
@@ -4320,6 +4329,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| bookmarks_drag_gate(n))
                 .or_else(|| webrtc_gate(n))
                 .or_else(|| split_view_gate(n))
+                .or_else(|| empty_windows_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
@@ -12412,6 +12422,7 @@ fn run(app: &mut App, n: u32) {
         1165..=1184 => bookmarks_drag_step(app, n),
         1185..=1189 => webrtc_step(app, n),
         1190..=1244 => split_view_step(app, n),
+        1245..=1252 => empty_windows_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -16322,9 +16333,11 @@ fn newtab_icons_step(app: &mut App, n: u32) {
 
 /// The page that opens windows (`/opener?peer=PORT`: the other server's
 /// port). A click on it opens the window with features; `__open` opens the
-/// others; every message it gets is kept in `__msgs` with the sender's origin
+/// others (`empty` one with no address, which the steps then send somewhere);
+/// every message it gets is kept in `__msgs` with the sender's origin
 /// and whether the sender is the window `window.open` returned. Its load-time
-/// script opens a window without a click: that is refused and returns null.
+/// script opens a window without a click, and an empty one: both are refused and
+/// return null.
 const POPUP_OPENER_PAGE: &str = r#"<!doctype html><title>Opener</title><body style="margin:0">
 <button style="position:fixed;left:0;top:0;width:100%;height:50%;font-size:40px">open</button>
 <iframe id=f style="position:fixed;left:0;top:50%;width:100%;height:50%;border:0"></iframe>
@@ -16341,10 +16354,13 @@ window.__open = function (how) {
   else if (how === 'noopener') window.__ret = String(window.open(child + '?noopener', '_blank', 'noopener'));
   else if (how === 'utm') window.__ret = String(window.open(child + '?keep=1&utm_source=a', 'xbutm'));
   else if (how === 'plain') window.__ret = String(window.open(child + '?plain', 'xbplain'));
+  else if (how === 'empty') { window.__w = window.open('', 'xbempty', 'width=480,height=640'); window.__ret = window.__w ? 'window' : 'null'; }
+  else if (how === 'file') window.__ret = window.open('file:///C:/Windows/win.ini', 'xbfile') ? 'window' : 'null';
   else if (how === 'hang') window.__w = window.open(child.replace('/child', '/hang'), 'xbhang');
 };
 document.querySelector('button').onclick = function () { window.__open('features'); };
 window.__auto = String(window.open(child + '?auto', 'xbauto'));
+window.__autoEmpty = String(window.open('', 'xbautoempty'));
 document.getElementById('f').src = child.replace('/child', '/frame');
 </script>"#;
 
@@ -29181,6 +29197,166 @@ fn webrtc_step(app: &mut App, n: u32) {
     }
 }
 
+// ---- Windows a page opens empty and sends to an address (suite `empty-windows`) ----
+// The pages and servers are those of the suite `popups`.
+
+fn empty_windows_gate(n: u32) -> Option<Gate> {
+    let opened = |app: &App| {
+        app.win().tabs.len() as i64 == recall("pop-len") + 1
+            && app.win().tabs.active() != Some(recall("pop-opener") as TabId)
+            && idle(app)
+    };
+    let returned = || Script { view: popup_opener_view, js: || "window.__ret".to_string(), ok: |r| r != "none" };
+    Some(match n {
+        1245 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        1246 => Gate::app(|app| loaded(app, &popup_url_a("/opener"))),
+        1247 => Gate::app(opened).and(returned()),
+        1248 => Gate::app(|app| loaded(app, &popup_url_b("/child?empty"))).and(popup_said_hello()),
+        1249 => popup_closed_gate(),
+        1250 => Gate::app(|app| loaded(app, &popup_url_b("/child?keep=2"))),
+        1251 | 1252 => Gate::app(|app| idle(app) && answered()).and(returned()),
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+fn empty_windows_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    let opener = recall("pop-opener") as TabId;
+    let len = recall("pop-len") as usize;
+    match n {
+        1245 => {
+            app.foreground = None;
+            crate::overlay::close(app);
+            close_settings(app);
+            close_extra_tabs(app);
+            let (a, b) = (serve_popup_pages(), serve_popup_pages());
+            check("empty-window-test-servers-started", a.is_some() && b.is_some(), format!("{a:?} {b:?}"));
+            remember("pop-a", a.map_or(0, i64::from));
+            remember("pop-b", b.map_or(0, i64::from));
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(popup_opener_url())));
+        }
+        1246 => {
+            let Some(tab) = app.win().tabs.active() else { return };
+            remember("pop-opener", i64::from(tab));
+            remember("pop-len", app.win().tabs.len() as i64);
+            let tabs_ok = app.win().tabs.len() == 1;
+            eval(app.view(tab), "empty-window-without-a-click-is-refused", "window.__autoEmpty", move |r| {
+                check("empty-window-without-a-click-is-refused", r == "null" && tabs_ok, &r);
+            });
+            page_js(app, "window.__open('empty')");
+        }
+        1247 => {
+            let popup = app.win().tabs.active();
+            remember("pop-tab", popup.map_or(0, i64::from));
+            check(
+                "empty-window-is-a-tab-of-its-opener",
+                popup.and_then(|id| app.win().tabs.get(id)).is_some_and(|t| {
+                    t.opener == Some(opener) && t.url == crate::url::BLANK && !t.new_tab_page && !t.loading
+                }),
+                app.win().tabs.to_json(),
+            );
+            check(
+                "empty-window-is-hardened-like-any-tab",
+                app.active_view().and_then(crate::native::host_bridge) == Some((false, false)),
+                format!("{:?}", app.active_view().and_then(crate::native::host_bridge)),
+            );
+            // "Please wait", as such a page writes, then the address.
+            eval(
+                app.view(opener),
+                "empty-window-is-the-openers-to-fill",
+                "window.__w.document.body.textContent = 'wait'; \
+                 const was = window.__w.location.href + ';' + window.__w.document.body.textContent; \
+                 window.__w.location = child + '?empty'; was",
+                |r| check("empty-window-is-the-openers-to-fill", r == "about:blank;wait", &r),
+            );
+        }
+        1248 => {
+            check(
+                "empty-window-goes-where-its-opener-sends-it",
+                app.win().tabs.active() == Some(recall("pop-tab") as TabId)
+                    && app.win().tabs.len() == len + 1
+                    && active_url(app) == popup_url_b("/child?empty"),
+                app.win().tabs.to_json(),
+            );
+            eval(app.view(opener), "empty-window-posts-back-to-its-opener", "window.__msgs[0]", |r| {
+                check(
+                    "empty-window-posts-back-to-its-opener",
+                    r.contains(r#""hello":true"#) && r.contains(r#""name":"xbempty""#) && r.contains(r#""same":true"#),
+                    &r,
+                );
+            });
+            page_eval(
+                app,
+                "empty-window-ran-the-tabs-start-up-script",
+                "typeof navigator.keyboard + ';' + typeof (navigator.keyboard && navigator.keyboard.lock)",
+                |r| check("empty-window-ran-the-tabs-start-up-script", r == "object;undefined", &r),
+            );
+            eval(
+                app.view(opener),
+                "empty-window-is-told-to-close",
+                "window.__w.postMessage('bye', '*'); 'sent'",
+                |r| {
+                    check("empty-window-is-told-to-close", r == "sent", &r);
+                },
+            );
+        }
+        1249 => {
+            check(
+                "empty-window-closing-returns-to-its-opener",
+                app.win().tabs.len() == len && app.win().tabs.active() == Some(opener) && only_active_visible(app),
+                app.win().tabs.to_json(),
+            );
+            // On here whatever the suites before left; put back in the next step.
+            crate::privacy::set(app.settings.value.https_only, true, app.settings.value.gpc);
+            page_js(
+                app,
+                "window.__msgs.length = 0; window.__open('empty'); \
+                 window.__w.location = child + '?keep=2&utm_source=a'",
+            );
+        }
+        1250 => {
+            let s = &app.settings.value;
+            crate::privacy::set(s.https_only, s.strip_params, s.gpc);
+            check(
+                "empty-window-sent-to-a-tracking-address-shows-the-cleaned-one",
+                active_url(app) == popup_url_b("/child?keep=2") && app.win().tabs.len() == len + 1,
+                active_url(app),
+            );
+            let hits: Vec<String> = popup_hits().iter().filter(|t| t.contains("keep=2")).cloned().collect();
+            log(&format!("INFO empty-window requests {hits:?}"));
+            eval(app.view(opener), "empty-window-stays-linked-when-cleaned", "String(window.__msgs)", |r| {
+                check("empty-window-stays-linked-when-cleaned", r.contains(r#""q":"?keep=2""#), &r);
+            });
+            close_extra_tabs(app);
+            crate::native::override_held_max(Some(0));
+            page_js(app, "window.__ret = 'none'; window.__open('empty')");
+        }
+        1251 => {
+            crate::native::override_held_max(None);
+            let tabs_ok = app.win().tabs.len() == len;
+            eval(app.view(opener), "empty-window-with-no-room-is-refused", "window.__ret", move |r| {
+                check("empty-window-with-no-room-is-refused", r == "null" && tabs_ok, &r);
+            });
+            page_js(app, "window.__ret = 'none'; window.__open('file')");
+        }
+        1252 => {
+            // Chromium may turn the address it refuses the page into a blank one.
+            let tabs = &app.win().tabs;
+            let empty = |id: TabId| tabs.get(id).is_some_and(|t| t.address() == crate::url::BLANK);
+            check(
+                "empty-window-is-the-most-a-refused-address-opens",
+                tabs.len() == len || (tabs.len() == len + 1 && tabs.ids().skip(1).all(empty)),
+                tabs.to_json(),
+            );
+            close_extra_tabs(app);
+            // Two tabs for the finale.
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -29379,8 +29555,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("split-view,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1190..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("empty-windows,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1245..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

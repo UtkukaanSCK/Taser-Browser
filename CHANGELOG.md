@@ -108,6 +108,9 @@ version's section into its GitHub release.
 - "Delete all history" said "History deleted." before the file was written. It
   now says it once it is, and says so when the history list could not delete
   something from the disk.
+- A sign-in or payment button that opens an empty window first and sends it to
+  its page afterwards did nothing, or the site said the pop-up was blocked. The
+  window now opens as a tab linked to the site, on a click or key press only.
 
 ## [0.6.0] - 2026-12-26
 

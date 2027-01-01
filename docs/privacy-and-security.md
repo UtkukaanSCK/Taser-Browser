@@ -444,7 +444,9 @@ kind or state, so it cannot grant anything. It does reset refusals too: a
 site that was blocked may then ask again.
 
 A page opens a window only when a click or key press of the user asked for it,
-and only at a web address; otherwise `window.open` returns `null`. The window is a tab like any other: the same
+and only at a web address or empty (`about:blank`, which the page then sends to
+an address the tab checks like a clicked link); otherwise `window.open` returns
+`null`. The window is a tab like any other: the same
 hooks, address checks, downloads and privacy rules, no access to Taser's own
 pages or commands. The one thing it shares with its opener is what the web
 gives a pop-up: `window.opener`, `postMessage` and `close()` between the two.
