@@ -325,7 +325,7 @@ from `settings` with a second tab and an overlay page up, and its first step
 (377) clears them; `language`: step 399 leaves two tabs and the list up,
 and its first step (400) closes them; `downloads`: step 416 leaves two
 tabs, and its first step (417) closes the second; and `windows`: its first step (422)
-clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves, and `bookmark-folders`' (877), `address-basics`' (901), `tab-actions`' (949), `full-page`'s (980), `passwords`' (994), `back-forward`'s (1004), `clear-range`'s (1015), `smooth-tabs`' (1023), `parallel-download`'s (1027), `browser-import`'s (1029), `newtab-look`'s (1040), `theme`'s (1052), `shortcuts`' (1063), `bookmarks-bar`'s (1076), `toolbar-buttons`' (1092), `wallpapers`' (1111), `customize`'s (1128), `bookmarks-drag`'s (1165), `webrtc`'s (1185), `split-view`'s (1190) and `identity`'s (1245) close any they find. `SUITES` in `src/selftest.rs` lists
+clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves, and `bookmark-folders`' (877), `address-basics`' (901), `tab-actions`' (949), `full-page`'s (980), `passwords`' (994), `back-forward`'s (1004), `clear-range`'s (1015), `smooth-tabs`' (1023), `parallel-download`'s (1027), `browser-import`'s (1029), `newtab-look`'s (1040), `theme`'s (1052), `shortcuts`' (1063), `bookmarks-bar`'s (1076), `toolbar-buttons`' (1092), `wallpapers`' (1111), `customize`'s (1128), `bookmarks-drag`'s (1165), `webrtc`'s (1185), `split-view`'s (1190) `identity`'s (1245) and `workspaces`' (1252) close any they find. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -385,7 +385,8 @@ sum of the `checks`, which a unit test keeps.
 | `bookmarks-drag` | 1165-1184 | dragging on the bookmarks bar, with made-up bookmarks and drag events made in the strip (no real pointer): items and the page's icon draggable, the mark where an item lands, a reorder drawn and saved, a folder outlined and an item moved into it, a cancelled drag, a dropped link and the page's icon bookmarked, a `javascript:` link refused and the message line saying so, a drop elsewhere on the strip stopped, "Move left" from the item's menu with the keyboard staying on the item, the order in the file | 15 | not measured |
 | `webrtc` | 1185-1189 | the "Network address in calls (WebRTC)" setting, from one tab: standard at first, each choice clicked on the settings page held and saved in `settings.json`, the page drawn from it, and standard again. What a choice does to a page needs a restart and is not in it | 5 | not measured |
 | `split-view` | 1190-1244 | two tabs side by side: joined from the tab menu; both pages shown inside their outlines with the divider between them; a press in the other page (the message sent by script) making its tab active and the address field following; the shortcut to the other side; the divider moved by the command, a double click and the arrow keys; switching away and back; screenshots in dark and light, the active pane's outline thicker; the pair in the session file; a narrow window showing the active page alone; full screen; closing one half; a second window's pair closed with it and brought back with Ctrl+Shift+T; focus without a press changing nothing and the keyboard handed back (to the page, the address bar with what was half typed in it, an open quit question, an open menu), each take, made by the app on the page's view, shown to have raised a focus event and to have had a keyboard to take; `focus()` called by the pane's opener leaving the keyboard with the active page (WebView2 moves nothing for it); keys pressed in the other pane ignored; a pane that keeps taking the keyboard separated, and the tab not holding it when the opener calls `focus()` once it is out of sight; a window the other pane opens with a gesture and no press staying behind; the "Customize" panel opened beside a pair, which leaves the new tab page alone with the panel at its right and the keyboard staying in the panel when the other half's view is focused, both pages back when it closes | 46 | not measured |
-| `identity` | 1245-1252 | sites told Chromium and Taser, not Microsoft Edge, from one tab and a loopback page: its own request and its image's headers, what its script reads; a frame of another site (its own headers, those of the script and image its HTML names, what it reads a moment later) and a worker; a window the page opens at another site (its headers, its image's, what its first script, a later one and a frame in it read); the same page in a private window; then the last tab closes | 12 | not measured |
+| `identity` | 1245-1251 | sites told Chromium and Taser, not Microsoft Edge, from one tab and a loopback page: its own request and its image's headers, what its script reads; a frame of another site (its own headers, those of the script and image its HTML names, what it reads a moment later) and a worker; a window the page opens at another site (its headers, its image's, what its first script, a later one and a frame in it read); the same page in a private window | 10 | not measured |
+| `workspaces` | 1252-1269 | workspaces, from two tabs: no button in the strip without any; the panel opened from the main menu, with its note; a new one shown with a new tab and the keyboard in its name field, the name typed (by script) on the strip's button; the other's pages open but hidden, back with the shortcut and not loaded again; a tab sent over from its menu; both in the session file and back from it, the hidden one's page not loaded; a row of the panel; the last tab closed leaving a new one; deleting, with its question; then the last tabs close | 19 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -407,7 +408,7 @@ too, unless it starts at step 0, which checks the state of the process start)
 is entered first (`enter` in `src/selftest.rs`): one tab on example.net, a
 window of 1200x800 neither minimized nor maximized, no overlay open and none
 of the update steps' stand-ins, launches going to the recorder. A suite with
-`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`, `close-zoom-save`, `pip-screenshot`, `reader-view`, `small-gaps`, `containers`, `gesture-pins`, `address-basics`, `tab-actions`, `full-page`, `theme`, `bookmarks-bar`, `toolbar-buttons`, `customize`, `bookmarks-drag`, `split-view`:
+`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`, `close-zoom-save`, `pip-screenshot`, `reader-view`, `small-gaps`, `containers`, `gesture-pins`, `address-basics`, `tab-actions`, `full-page`, `theme`, `bookmarks-bar`, `toolbar-buttons`, `customize`, `bookmarks-drag`, `split-view`, `workspaces`:
 their steps open the overlay's pages) also gets the overlay built and its page
 loaded, as a step sends the overlay scripts at once, and before its first page
 has loaded they are lost. The other seven (`navigation`, `tabs`, `page-tools`, `session`, `downloads`, `windows`, `defaults`)
@@ -449,8 +450,8 @@ does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
 A new step goes in front of the finale, `FINAL_STEP` (it closes the last tab
-and ends a full run), so it joins the last suite, `identity`: see the
-`xb-selftest` skill for what to update. `identity` starts from one tab of
+and ends a full run), so it joins the last suite, `workspaces`: see the
+`xb-selftest` skill for what to update. `workspaces` starts from one tab of
 the window (its first step closes what the suite before left), and its last
 step before the finale opens the second tab the finale closes: a step added
 to it must leave one window with two tabs there.
@@ -971,6 +972,8 @@ language is a table, a `Language` variant and its cases in
 | `src/tabs.rs` | pure tab model (order, active tab, placement, JSON) and the tab-id counter |
 | `src/tabs/groups.rs` | tab groups in the tab model: membership, collapsing and moves; keeps a group's tabs next to each other |
 | `src/tabs/split.rs` | split view pairs in the tab model: which two neighbours are side by side and where their divider is; keeps a pair together |
+| `src/tabs/spaces.rs` | workspaces in the tab model: which one is in the strip, the others' strips kept whole, adding, naming, deleting, sending a tab to one |
+| `src/workspaces.rs` | workspaces on screen: their UI commands, the panel's view, the tab menu's items, switching and deleting |
 | `src/split_view.rs` | split view on screen: the panes' frames, what the UI page is told to draw around them, joining, separating and moving between the two, and keeping the keyboard with the active one |
 | `src/tab_groups.rs` | tab group commands from the tab menu and the strip's chips, the group menu and closing a group |
 | `src/url.rs` | address bar input → URL or search; scheme blocking |
@@ -1074,6 +1077,7 @@ language is a table, a `Language` variant and its cases in
 | `src/native/reader.rs` | the DevTools calls that make the isolated world and run the extractor in it |
 | `ui/reader.html`, `ui/js/reader.js` | the reader's page: draws the article with `createElement` and `textContent`, reports `rd-*` commands |
 | `ui/js/menu.js` | the menu page in the overlay; draws and reports only |
+| `ui/js/spaces.js` | the workspaces panel in the overlay; draws and reports only |
 | `ui/js/wallpapers.js` | the wallpaper gallery: a radio group of thumbnails with their names, drawn from the view Rust sends; reports the choice only |
 | `ui/js/customize.js` | the "Customize" panel in the overlay: draws the view Rust sends into its radio groups and switches, reports each choice as `cz-set:<settings command>` |
 | `ui/settings.html`, `ui/js/settings.js` | the settings page, shown in a tab (`taser://settings`) in the UI profile: sections in a sidebar, a search box, the settings; draws and reports only |

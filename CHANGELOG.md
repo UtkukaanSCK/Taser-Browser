@@ -20,6 +20,12 @@ version's section into its GitHub release.
   pair is separated. Two shortcuts, without keys until you choose them, open
   or separate a pair and go to its other side. While the "Customize" panel is
   open, the active tab is shown alone.
+- Workspaces: named sets of tabs in one window, one in the strip at a time. Make
+  the first from "Workspaces" in the menu, or with "Move to new workspace" in a
+  tab's menu; a button at the left of the tab bar then switches between them.
+  The others' tabs stay open, and all of them come back with the last session.
+  Two shortcuts, without keys until you choose them, go to the next and the
+  previous one.
 - Keyboard shortcuts can be changed or turned off, in Settings under
   "Keyboard shortcuts". Tooltips and menus show the keys in use.
 - Choose the toolbar's buttons under Settings, "Appearance": show or hide Home,

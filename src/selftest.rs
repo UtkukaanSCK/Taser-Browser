@@ -29718,7 +29718,6 @@ fn identity_step(app: &mut App, n: u32) {
                 app.wins.select(WinId::FIRST);
             }
             close_extra_tabs(app);
-            // The finale closes two tabs.
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
         }
         _ => {}
