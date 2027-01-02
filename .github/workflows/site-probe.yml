@@ -31,6 +31,7 @@ jobs:
       matrix:
         ext: [none, common]
         part: [0, 1, 2]
+        flow: [typed, restarts]
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -39,6 +40,7 @@ jobs:
         env:
           EXT: ${{ matrix.ext }}
           PART: ${{ matrix.part }}
+          XB_PROBE_FLOW: ${{ matrix.flow }}
         run: |
           $common = 'bgnkhhnnamicmpeenaelnjfhikgbkllg eimadpbcbfnmbkopoojfekhnkhdbieeh fcoeoabgfenejglbffodgkkbkcdhcgfn'
           $env:XB_PROBE_EXT = switch ($env:EXT) { 'none' { '' } 'common' { $common } }
@@ -51,7 +53,24 @@ jobs:
           $env:XB_PROBE_STACK = '1'
           $env:LOCALAPPDATA = "$env:RUNNER_TEMP\local"; New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
           $env:XB_PROBE_LOG = "$env:RUNNER_TEMP\probe.log"
-          $p = Start-Process .\taser.exe -PassThru
-          if (-not $p.WaitForExit(840000)) { Write-Output 'TIMEOUT'; $p.Kill() }
+          if ($env:XB_PROBE_FLOW -eq 'typed') {
+            # Every site twice, the second time from the cache and with cookies.
+            $env:XB_PROBE_SITES = "$env:XB_PROBE_SITES $env:XB_PROBE_SITES"
+            $p = Start-Process .\taser.exe -PassThru
+            if (-not $p.WaitForExit(840000)) { Write-Output 'TIMEOUT'; $p.Kill() }
+          } else {
+            $mine = $env:XB_PROBE_SITES -split ' '
+            $env:XB_PROBE_SITES = $mine[0]
+            $p = Start-Process .\taser.exe -PassThru
+            if (-not $p.WaitForExit(300000)) { Write-Output 'TIMEOUT'; $p.Kill() }
+            $env:XB_PROBE_EXT = ''
+            for ($i = 1; $i -lt 16; $i++) {
+              $env:XB_PROBE_WAIT = (100, 700, 2000)[$i % 3]
+              $env:XB_PROBE_SITES = ($mine[$i], $mine[$i - 1]) -join ' '
+              $p = Start-Process .\taser.exe -PassThru
+              if (-not $p.WaitForExit(150000)) { Write-Output "TIMEOUT start $i"; $p.Kill() }
+              Start-Sleep 1
+            }
+          }
           Get-Content $env:XB_PROBE_LOG | ForEach-Object { "P| $_" }
           Get-ChildItem -Recurse $env:LOCALAPPDATA -Filter taser.log | Get-Content | ForEach-Object { "L| $_" }

@@ -45,7 +45,7 @@ pub fn start(proxy: crate::native::Proxy) {
         return;
     }
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(8));
+        std::thread::sleep(Duration::from_millis(var("XB_PROBE_WAIT").parse().unwrap_or(8000)));
         while proxy.send_event(UserEvent::SiteProbe).is_ok() {
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -121,7 +121,7 @@ fn run(app: &mut App, p: &mut Probe) {
         0 => {
             p.ext = var("XB_PROBE_EXT").split_whitespace().rev().map(str::to_owned).collect();
             p.sites = var("XB_PROBE_SITES").split_whitespace().map(str::to_owned).collect();
-            p.phase = 1;
+            p.phase = if p.ext.is_empty() { 3 } else { 1 };
             p.at = Some(now);
         }
         1 if crate::webstore::idle(app) => match p.ext.pop() {
@@ -149,6 +149,21 @@ fn run(app: &mut App, p: &mut Probe) {
                 return;
             };
             let url = if site.contains("://") { site } else { format!("https://{site}/") };
+            if var("XB_PROBE_FLOW") == "typed" {
+                if p.n % 4 != 3 || p.tabs.is_empty() {
+                    app.handle(UserEvent::Ui(crate::win::WinId::FIRST, crate::commands::UiCommand::NewTab));
+                    if let Some(id) = app.win().tabs.active() {
+                        p.tab = id;
+                        p.tabs.push(id);
+                        if var("XB_PROBE_STACK") == "1" {
+                            watch(app, id);
+                        }
+                    }
+                }
+                p.phase = 30;
+                p.at = Some(now);
+                return;
+            }
             // Every third goes on in the tab in front, as a typed address does.
             if p.n % 3 == 2 && !p.tabs.is_empty() {
                 p.tab = *p.tabs.last().unwrap();
@@ -166,12 +181,19 @@ fn run(app: &mut App, p: &mut Probe) {
             p.phase = 4;
             p.at = Some(now);
         }
+        30 if since > Duration::from_millis([60, 400, 1300, 200][p.n % 4]) => {
+            let site = p.sites[p.n].clone();
+            let url = format!("https://{site}/");
+            app.handle(UserEvent::Ui(crate::win::WinId::FIRST, crate::commands::UiCommand::Navigate(url)));
+            p.phase = 4;
+            p.at = Some(now);
+        }
         // While it loads and right after.
         4 if since > Duration::from_millis(2500) => {
             press(app, p.tab);
             p.phase = 5;
         }
-        5 if since > secs(7) => {
+        5 if since > Duration::from_millis(4500) => {
             *p.answer.lock().unwrap() = None;
             press(app, p.tab);
             let into = p.answer.clone();
