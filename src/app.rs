@@ -1928,8 +1928,14 @@ impl App {
                 }
                 crate::policy::on_page_failed(self, id, failure);
                 // The user reloaded a page that hung (`reload_tab`).
-                if failure == Failure::RendererExited && self.policy.take_reloading(id) {
-                    self.reload_tab(id);
+                if failure == Failure::RendererExited {
+                    match self.policy.take_reloading(id) {
+                        Some(Some(url)) => {
+                            self.load_given(id, url);
+                        }
+                        Some(None) => self.reload_tab(id),
+                        None => {}
+                    }
                 }
             }
             // The page under the reader view is not what failed.
@@ -2567,22 +2573,35 @@ impl App {
                     self.untint(id);
                 }
                 crate::reader::close(self, id);
-                let Some(v) = self.view(id) else { return };
-                // WebView2 rejects some URLs outright (E_INVALIDARG); then the
-                // tab keeps what it shows and the UI says so.
-                if v.load_url(&u).is_err() {
-                    let _ = self.win().ui.evaluate_script("xb.blocked()");
-                    return;
+                // A page that hangs has to end first.
+                if self.policy.is_hung(id) {
+                    crate::policy::end_and_load(self, id, u);
+                } else if self.load_given(id, u.clone()) {
+                    crate::policy::leave_page(self, id, u);
                 }
-                self.focus_view(v);
-                if let Some(t) = self.win_mut().tabs.get_mut(id) {
-                    t.set_url(u);
-                    t.loading = true;
-                    t.user_nav_next = true;
-                }
-                self.win_mut().dirty = true;
             }
         }
+    }
+
+    /// Loads `url`, an address the user gave, in tab `id`. Whether it began.
+    fn load_given(&mut self, id: TabId, url: String) -> bool {
+        let Some(v) = self.view(id) else { return false };
+        // WebView2 rejects some URLs outright (E_INVALIDARG); then the
+        // tab keeps what it shows and the UI says so.
+        if v.load_url(&url).is_err() {
+            let _ = self.win().ui.evaluate_script("xb.blocked()");
+            return false;
+        }
+        if self.win().tabs.active() == Some(id) {
+            self.focus_view(v);
+        }
+        if let Some(t) = self.win_mut().tabs.get_mut(id) {
+            t.set_url(url);
+            t.loading = true;
+            t.user_nav_next = true;
+        }
+        self.win_mut().dirty = true;
+        true
     }
 
     /// `navigate` into a new tab at the end of the strip, in `container`

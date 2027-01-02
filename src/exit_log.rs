@@ -90,6 +90,18 @@ impl Budget {
     }
 }
 
+/// The line on the process of a page that does not respond: it used `busy` of
+/// processor time in the last `of`, and `pages` pages are in it. Near all of
+/// the time: a script of the page (or of an extension in it) does not end.
+/// Near none: it waits for something outside it.
+pub fn hang_line(busy: Duration, of: Duration, pages: u32) -> String {
+    format!(
+        "that page's process was busy for {:.1} of {:.1} seconds; pages in it: {pages}",
+        busy.as_secs_f64(),
+        of.as_secs_f64()
+    )
+}
+
 /// What has been written of WebView2's failures so far.
 #[derive(Default)]
 pub struct ExitLog {
@@ -197,6 +209,14 @@ mod tests {
     use super::*;
 
     const CRASH: Cause = Cause { reason: "crashed", code: -1_073_741_819 };
+
+    #[test]
+    fn the_line_on_a_page_that_hangs_has_only_numbers() {
+        assert_eq!(
+            hang_line(Duration::from_millis(1960), Duration::from_millis(2004), 2),
+            "that page's process was busy for 2.0 of 2.0 seconds; pages in it: 2"
+        );
+    }
 
     #[test]
     fn one_browser_exit_reported_by_every_webview_is_logged_once() {

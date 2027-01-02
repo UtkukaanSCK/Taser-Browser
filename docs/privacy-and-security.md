@@ -115,7 +115,8 @@ when an install or removal fails, or when Taser turns one off because it
 did not install it), so it can show which extensions you have. When a
 WebView2 process fails, the line gives the reason and the exit code, and
 for a renderer the sort of webview it drew (a tab, the strip, ...), never
-the page. A panic (how Rust stops on an error in Taser, or in a
+the page. For a page that does not respond a second line says how long its
+process was busy in two seconds and how many pages are in it. A panic (how Rust stops on an error in Taser, or in a
 library it uses, that the code cannot go on from) adds one line to the
 file, with its place in the code and its message; stderr shows the panic
 as Rust prints it, not hidden. That message is whatever the failing code
@@ -468,11 +469,16 @@ for https, "Not secure" for http, "Certificate error" for a host whose
 certificate failed in this run, and "Page crashed" with a reload button for a
 crashed tab (the tab itself stays empty). A page that does not answer a click
 or a key for some seconds gets "Page not responding" and the same button; the
-mark goes by itself if the page answers again. Reloading such a page ends its
+mark goes by itself if the page answers again. A line over the page says it too,
+with the keys that reload it. Reloading such a page ends its
 renderer first, as a page whose script never lets go cannot be loaded again
 otherwise. Pages that share the renderer (usually a page and the windows it
 opened) stop responding together, and the others are then marked "Page
-crashed", to be reloaded where they are; what was typed in them is lost. Every state has its own icon or text,
+crashed", to be reloaded where they are; what was typed in them is lost. An address typed (or a bookmark opened) in the tab
+of such a page does the same: the page is ended and the address loads. If the
+page was not known to hang, it has about five seconds to answer, and is then
+ended only if its process is busy, not if it waits for an answer to a question
+of its own ("Leave site?"). Every state has its own icon or text,
 never colour alone, and is read out by screen readers when it changes. After
 more than 64 hosts with certificate errors in one run, no https page counts as
 secure until the next start; the indicator then says "Certificates are not trusted" (told once, not in a dialog).

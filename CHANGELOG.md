@@ -10,6 +10,14 @@ version's section into its GitHub release.
 - Over a color, a wallpaper or a picture, the new tab page no longer puts boxes
   behind its name, clock, captions and shortcuts, nor discs behind the sites'
   icons. The words are white or black, whichever stands out.
+- A page that stops responding says so in a line over the page as well, with
+  the keys that reload it, and the log tells whether its process was busy.
+
+### Fixed
+
+- An address typed in a tab whose page had stopped responding could wait for
+  good if it was on the same site. Taser now ends that page after about five
+  seconds and loads the address.
 
 ## [0.7.0] - 2027-01-02
 
