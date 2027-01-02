@@ -936,6 +936,7 @@ fn restore_tabs(app: &mut App, tabs: &[SavedTab], saved_active: usize, groups: &
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tabs::TabIds;
 
     fn tab(url: &str) -> SavedTab {
         SavedTab { url: url.into(), title: format!("t {url}"), zoom: 100, ..Default::default() }
@@ -1043,6 +1044,74 @@ mod tests {
         t.title_stale = false;
         t.url = "https://b/".to_owned();
         assert_eq!(saved(&tabs), "");
+    }
+
+    /// Three workspaces of one window, the second shown.
+    fn with_spaces() -> Tabs {
+        let (mut tabs, mut ids) = (Tabs::new(), TabIds::default());
+        let [a, b, c, d] =
+            ["a", "b", "c", "d"].map(|n| tabs.insert(ids.next(), &format!("https://{n}/"), Placement::End));
+        let second = tabs.add_space(&mut ids).expect("room");
+        let third = tabs.add_space(&mut ids).expect("room");
+        assert!(tabs.name_space(third, GroupName::new("Trip").expect("short")));
+        assert!(tabs.send_to_space(c, third) && tabs.send_to_space(d, second));
+        tabs.activate(b);
+        tabs.set_pinned(a, true);
+        assert!(tabs.show_space(second));
+        tabs
+    }
+
+    #[test]
+    fn workspaces_are_saved_in_their_order_with_the_shown_one_as_the_window() {
+        let s = Session::capture(&with_spaces());
+        assert_eq!(urls(&s), ["https://d/"], "what an older Taser opens");
+        let spaces = s.spaces.clone().expect("saved");
+        assert_eq!((spaces.name.as_str(), spaces.at), ("Workspace 2", 1));
+        let rest: Vec<_> = spaces.others.iter().map(|o| (o.name.as_str(), o.tabs.len(), o.active)).collect();
+        assert_eq!(rest, [("Workspace 1", 2, 1), ("Trip", 1, 0)]);
+        assert!(spaces.others[0].tabs[0].pinned);
+
+        let text = serde_json::to_string(&s).expect("plain data");
+        let mut back: Session = serde_json::from_str(&text).expect("its own file");
+        back.sanitize();
+        assert_eq!(back.spaces, s.spaces);
+        let plain = serde_json::to_string(&Session::capture(&Tabs::new())).expect("plain data");
+        assert!(!plain.contains("spaces"), "{plain}");
+    }
+
+    #[test]
+    fn a_broken_list_of_workspaces_loses_no_tab_of_the_window() {
+        let read = |spaces: &str| {
+            let text = format!(r#"{{"v":1,"tabs":[{{"url":"https://a/"}}],"active":0,"spaces":{spaces}}}"#);
+            let mut s: Session = serde_json::from_str(&text).expect("lenient");
+            s.sanitize();
+            assert_eq!(urls(&s), ["https://a/"], "{spaces}");
+            s.spaces
+        };
+        for none in ["null", "3", "\"x\"", "[]", "{}", r#"{"others":4}"#, r#"{"others":[1,"x",null,[]]}"#] {
+            assert_eq!(read(none), None, "{none}");
+        }
+        let odd = r#"{"name":7,"at":-3,"others":[{"name":"W","active":99,
+            "tabs":[{"url":"file:///x"},{"url":"https://b/"}]},{"tabs":[]}]}"#;
+        let s = read(odd).expect("two of them");
+        assert_eq!((s.name.as_str(), s.at, s.others.len()), ("", 0, 2));
+        assert_eq!((s.others[0].tabs.len(), s.others[0].active), (1, 0));
+        let many = format!(r#"{{"at":500,"others":[{}]}}"#, vec!["{}"; 100].join(","));
+        let s = read(&many).expect("the first ones");
+        assert_eq!((s.others.len(), s.at), (MAX_SPACES - 1, MAX_SPACES - 1));
+    }
+
+    #[test]
+    fn the_tabs_of_every_workspace_count_towards_the_limit() {
+        let strip = |n: usize| (0..n).map(|i| tab(&format!("https://t{i}/"))).collect::<Vec<_>>();
+        let space = |n| SavedSpace { tabs: strip(n), active: n - 1, ..Default::default() };
+        let spaces = Some(SavedSpaces { others: vec![space(300), space(300)], ..Default::default() });
+        let others = vec![SavedWindow { tabs: strip(5), ..Default::default() }];
+        let mut s = Session { tabs: strip(100), spaces, others, ..Default::default() };
+        s.sanitize();
+        let spaces = s.spaces.expect("kept");
+        assert_eq!(spaces.others.iter().map(|o| (o.tabs.len(), o.active)).collect::<Vec<_>>(), [(300, 299), (100, 99)]);
+        assert!(s.others.is_empty(), "no room left for the other window");
     }
 
     #[test]

@@ -1,9 +1,8 @@
 //! The question before tabs are lost (the setting "Ask before closing several
 //! tabs"): a window closed while others stay, a tab group closed, a workspace
-//! deleted, other tabs
-//! or those to the right closed from a tab's menu, or the program quit by the
-//! user or to install an update. It is asked only when at least two tabs would not
-//! come back by themselves at the next start: every tab of a window closed
+//! deleted, other tabs or those to the right closed from a tab's menu, or the
+//! program quit by the user or to install an update. It is asked only when at
+//! least two tabs would not come back by themselves at the next start: every tab of a window closed
 //! among others, every private tab, and every other tab too when the next
 //! start does not open the last session.
 //!

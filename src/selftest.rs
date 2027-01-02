@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1725;
+const EXPECTED_CHECKS: u32 = 1742;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1245;
+const FINAL_STEP: u32 = 1262;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -128,7 +128,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "customize", first: 1128, last: 1164, needs_overlay: true, checks: 29 },
     Suite { name: "bookmarks-drag", first: 1165, last: 1184, needs_overlay: true, checks: 15 },
     Suite { name: "webrtc", first: 1185, last: 1189, needs_overlay: false, checks: 5 },
-    Suite { name: "split-view", first: 1190, last: 1245, needs_overlay: true, checks: 48 },
+    Suite { name: "split-view", first: 1190, last: 1244, needs_overlay: true, checks: 46 },
+    Suite { name: "workspaces", first: 1245, last: 1262, needs_overlay: true, checks: 19 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1611,7 +1612,24 @@ const DELAYS: &[u64] = &[
     500, // 1242 check one page and the panel; the hidden half's view (gate: the panel up)
     500, // 1243 check the panel has the keyboard; close it (gate: scripts answered)
     500, // 1244 check both pages; separate (gate: the panes drawn)
-    900, // 1245 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 1245 two tabs (gate: idle)
+    300, // 1246 the strip without workspaces; the menu (gate: both loaded)
+    300, // 1247 its "Workspaces" (gate: the menu up)
+    300, // 1248 check the panel; "New workspace" (gate: the panel up)
+    500, // 1249 check the new one; name it (gate: the name field has the focus)
+    300, // 1250 Enter (gate: named)
+    500, // 1251 check the others' tabs are hidden; the shortcut (gate: the strip drawn)
+    500, // 1252 check they are back; the tab menu (gate: the strip drawn)
+    300, // 1253 "Move to workspace" (gate: the tab menu is up)
+    500, // 1254 check it moved; save and restore (gate: the strip drawn)
+    300, // 1255 the strip's button (gate: restored and loaded)
+    300, // 1256 check the rows; the second one (gate: the panel up)
+    500, // 1257 check its tab is shown; close it (gate: loaded)
+    500, // 1258 check a new one is there; the panel again (gate: the strip drawn)
+    300, // 1259 "Delete this workspace" (gate: the panel up)
+    300, // 1260 check nothing closed yet; "yes" (gate: the question is drawn)
+    500, // 1261 check only its tabs went; a second tab (gate: the strip drawn)
+    900, // 1262 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4320,6 +4338,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| bookmarks_drag_gate(n))
                 .or_else(|| webrtc_gate(n))
                 .or_else(|| split_view_gate(n))
+                .or_else(|| workspaces_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
@@ -12412,6 +12431,7 @@ fn run(app: &mut App, n: u32) {
         1165..=1184 => bookmarks_drag_step(app, n),
         1185..=1189 => webrtc_step(app, n),
         1190..=1244 => split_view_step(app, n),
+        1245..=1261 => workspaces_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -28853,11 +28873,289 @@ fn split_panel_step(app: &mut App, n: u32) {
         1244 => {
             let bounds = split_bounds(app, a, p, 500);
             check("split-closing-the-panel-brings-both-pages-back", bounds.is_ok(), format!("{bounds:?}"));
-            // The finale closes two tabs.
             app.separate_split(p);
         }
         _ => {}
     }
+}
+
+// ---- Named sets of tabs (suite `workspaces`) ----
+
+const SPACE_A: &str = "https://example.com/?space-a";
+const SPACE_B: &str = "https://example.com/?space-b";
+
+/// What the strip shows of workspaces: the button's name (`none` without it)
+/// and how many tabs are drawn.
+const SPACES_STRIP_JS: &str = "(() => { const b = document.getElementById('spaces-btn'); \
+    return 'name=' + (b.hidden ? 'none' : document.getElementById('spaces-name').textContent) \
+    + ';tabs=' + document.querySelectorAll('#tablist [data-id]').length; })()";
+
+/// The panel: what is focused, the field's text and how much of it is
+/// selected, each row as `name:tabs` with `*` on the shown one, and the note.
+const SPACES_PANEL_JS: &str = "(() => { const el = (id) => document.getElementById(id), name = el('w-name'); \
+    const rows = [...el('w-list').children].map((b) => (b.hasAttribute('aria-current') ? '*' : '') \
+        + b.querySelector('.truncate').textContent + ':' + b.lastElementChild.textContent); \
+    return 'up=' + !el('spaces').hidden + ';focus=' + document.activeElement.id + ';name=' + name.value \
+    + ';selected=' + (name.selectionEnd - name.selectionStart) + ';rows=' + rows.join('|') \
+    + ';note=' + !el('w-note').hidden + ';delete=' + !el('w-delete').hidden; })()";
+
+/// The tab menu's workspace items.
+const SPACES_MENU_JS: &str = "(() => 'new=' + !document.getElementById('t-space-new').hidden + ';to=' \
+    + [...document.getElementById('t-space-add').children].map((b) => b.textContent).join('|'))()";
+
+fn spaces_drawn(ok: fn(&str) -> bool) -> Script {
+    Script { view: ui_view, js: || SPACES_STRIP_JS.to_string(), ok }
+}
+
+/// The name of the workspace in the strip; empty without any.
+fn space_name(app: &App) -> String {
+    app.win().tabs.space_shown().map(|s| s.name.as_str().to_owned()).unwrap_or_default()
+}
+
+/// The addresses of each workspace's tabs, by name, in order.
+fn space_list(app: &App) -> Vec<(String, Vec<String>)> {
+    let tabs = &app.win().tabs;
+    let urls = |id| tabs.space_tabs(id).into_iter().map(|t| tab_url(app, t)).collect();
+    tabs.spaces().map(|(s, _)| (s.name.as_str().to_owned(), urls(s.id))).collect()
+}
+
+fn workspaces_gate(n: u32) -> Option<Gate> {
+    let panel = |ok: fn(&str) -> bool| {
+        Gate::app(|app| overlay_shows(app, Mode::Workspaces) && answered())
+            .and(in_overlay(|| SPACES_PANEL_JS.to_string(), ok))
+    };
+    let drawn = |app: fn(&App) -> bool, ok: fn(&str) -> bool| Gate::app(app).and(spaces_drawn(ok));
+    Some(match n {
+        1245 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        1246 => Gate::app(|app| {
+            let (a, b) = (recalled_tab("space-a"), recalled_tab("space-b"));
+            tab_loaded(app, a, SPACE_A) && tab_loaded(app, b, SPACE_B) && answered()
+        }),
+        1247 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
+        1248 => panel(|r| field(r, "up") == "true" && field(r, "focus") == "w-new"),
+        1249 => panel(|r| field(r, "focus") == "w-name" && field(r, "rows").contains('|')),
+        1250 => Gate::app(|app| space_name(app) == "Work" && answered()),
+        1251 => drawn(
+            |app| overlay_closed(app) && idle(app) && answered(),
+            |r| field(r, "name") == "Work" && field(r, "tabs") == "1",
+        ),
+        1252 => drawn(
+            |app| app.win().tabs.active() == Some(recalled_tab("space-a")) && answered(),
+            |r| field(r, "name") == "Workspace 1" && field(r, "tabs") == "2",
+        ),
+        1253 => Gate::app(|app| tab_menu_up(app, "space-b") && answered()),
+        1254 => drawn(|app| overlay_closed(app) && answered(), |r| field(r, "tabs") == "1"),
+        1255 => drawn(
+            |app| loaded(app, SPACE_A) && answered(),
+            |r| field(r, "name") == "Workspace 1" && field(r, "tabs") == "1",
+        ),
+        1256 => panel(|r| field(r, "focus").is_empty() && field(r, "rows").contains('|')),
+        1257 => drawn(
+            |app| overlay_closed(app) && loaded(app, SPACE_B) && answered(),
+            |r| field(r, "name") == "Work" && field(r, "tabs") == "1",
+        ),
+        1258 => drawn(
+            |app| active_url(app) == crate::url::BLANK && idle(app) && answered(),
+            |r| field(r, "name") == "Work" && field(r, "tabs") == "1",
+        ),
+        1259 => panel(|r| field(r, "rows").contains("*Work:2 tabs")),
+        1260 => Gate::app(|app| overlay_shows(app, Mode::CloseAsk) && answered()).and(in_overlay(
+            || CLOSE_ASK_JS.to_string(),
+            |r| field(r, "shown") == "true" && field(r, "focus") == "ca-no",
+        )),
+        1261 => drawn(
+            |app| overlay_closed(app) && !app.win().tabs.has_spaces() && idle(app) && answered(),
+            |r| field(r, "name") == "none" && field(r, "tabs") == "1",
+        ),
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+fn workspaces_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    let (a, b) = (recalled_tab("space-a"), recalled_tab("space-b"));
+    match n {
+        1245 => {
+            crate::overlay::close(app);
+            app.foreground = None;
+            close_settings(app);
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(SPACE_A.into())));
+            let a = app.win().tabs.active();
+            let b = app.add_tab(SPACE_B, crate::tabs::Placement::End);
+            app.activate(b);
+            remember("space-a", a.map_or(-1, i64::from));
+            remember("space-b", i64::from(b));
+        }
+        1246 => {
+            app.activate(a);
+            // Gone if the page is ever loaded again.
+            page_js(app, "window.__space = 1");
+            ui_eval(app, "workspaces-no-button-without-any", SPACES_STRIP_JS, |r| {
+                let good = field(&r, "name") == "none" && field(&r, "tabs") == "2";
+                check("workspaces-no-button-without-any", good, &r);
+            });
+            ui_js(app, "document.getElementById('menu-btn').click()");
+        }
+        1247 => overlay_click(app, "[data-item=workspaces]"),
+        1248 => {
+            overlay_eval(app, "workspaces-panel-says-what-they-are-at-first", SPACES_PANEL_JS, |r| {
+                let good = field(&r, "rows").is_empty() && field(&r, "note") == "true";
+                check("workspaces-panel-says-what-they-are-at-first", good && field(&r, "delete") == "false", &r);
+            });
+            overlay_click(app, "#w-new");
+        }
+        1249 => {
+            let want = [vec![SPACE_A.to_owned(), SPACE_B.to_owned()], vec![crate::url::BLANK.to_owned()]];
+            let list = space_list(app);
+            let shown = space_name(app) == "Workspace 2" && app.win().tabs.len() == 1;
+            check(
+                "workspaces-the-first-new-one-keeps-the-tabs-there-in-another",
+                shown && list.iter().map(|(_, urls)| urls.clone()).eq(want),
+                format!("{list:?}"),
+            );
+            overlay_eval(app, "workspaces-a-new-one-asks-for-its-name", SPACES_PANEL_JS, |r| {
+                let good = field(&r, "name") == "Workspace 2" && field(&r, "selected") == "11";
+                check("workspaces-a-new-one-asks-for-its-name", good, &r);
+            });
+            overlay_js(
+                app,
+                "(() => { const n = document.getElementById('w-name'); n.value = 'Work'; \
+                 n.dispatchEvent(new InputEvent('input', { bubbles: true })); })()",
+            );
+        }
+        1250 => overlay_js(
+            app,
+            "document.getElementById('w-name').dispatchEvent(new KeyboardEvent('keydown', \
+             { key: 'Enter', bubbles: true, cancelable: true }))",
+        ),
+        1251 => {
+            let hidden = |id: TabId| app.view(id).is_some_and(|v| !visible(v));
+            let (one, two) = (hidden(a), hidden(b));
+            check(
+                "workspaces-the-others-tabs-stay-open-out-of-sight",
+                one && two && only_active_visible(app),
+                format!("open and hidden: {one}, {two}; {}", app.win().tabs.to_json()),
+            );
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::PrevSpace));
+        }
+        1252 => {
+            check(
+                "workspaces-the-shortcut-brings-the-others-tabs-back",
+                tab_order(app) == [a, b] && only_active_visible(app),
+                app.win().tabs.to_json(),
+            );
+            page_eval(app, "workspaces-a-page-is-not-loaded-again", "String(window.__space)", |r| {
+                check("workspaces-a-page-is-not-loaded-again", r == "1", &r);
+            });
+            tab_context_menu(app, b);
+        }
+        1253 => {
+            overlay_eval(app, "workspaces-the-tab-menu-offers-the-other", SPACES_MENU_JS, |r| {
+                let good = field(&r, "new") == "true" && field(&r, "to") == "Move to workspace: Work";
+                check("workspaces-the-tab-menu-offers-the-other", good, &r);
+            });
+            overlay_click(app, "#t-space-add button");
+        }
+        1254 => {
+            let list = space_list(app);
+            let want = [vec![SPACE_A.to_owned()], vec![crate::url::BLANK.to_owned(), SPACE_B.to_owned()]];
+            check(
+                "workspaces-a-tab-moves-and-the-strip-stays",
+                list.iter().map(|(_, urls)| urls.clone()).eq(want) && app.win().tabs.active() == Some(a),
+                format!("{list:?}"),
+            );
+            restore_saved_spaces(app);
+        }
+        1255 => ui_js(app, "document.getElementById('spaces-btn').click()"),
+        1256 => {
+            overlay_eval(app, "workspaces-the-panel-lists-them", SPACES_PANEL_JS, |r| {
+                let good = field(&r, "rows") == "*Workspace 1:1 tab|Work:1 tab" && field(&r, "note") == "false";
+                check("workspaces-the-panel-lists-them", good, &r);
+            });
+            overlay_click(app, "#w-list button:nth-child(2)");
+        }
+        1257 => {
+            let good = app.win().tabs.active() == Some(b) && only_active_visible(app);
+            check("workspaces-a-row-shows-its-tabs", good, app.win().tabs.to_json());
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::CloseTab));
+        }
+        1258 => {
+            check(
+                "workspaces-closing-the-last-tab-leaves-a-new-one",
+                !app.quit && app.win().tabs.len() == 1 && app.win().tabs.spaces().count() == 2,
+                format!("{:?}", space_list(app)),
+            );
+            // Two tabs: deleting the workspace asks first.
+            app.add_tab(SPACE_B, crate::tabs::Placement::End);
+            ui_js(app, "document.getElementById('spaces-btn').click()");
+        }
+        1259 => overlay_click(app, "#w-delete"),
+        1260 => {
+            let all = app.win().tabs.total();
+            check("workspaces-deleting-one-asks-first", all == 3, format!("{all} tabs, {:?}", space_list(app)));
+            overlay_click(app, "#ca-yes");
+        }
+        1261 => {
+            check(
+                "workspaces-deleting-one-closes-its-tabs-only",
+                tab_order(app) == [a] && app.wins.len() == 1 && !app.quit,
+                app.win().tabs.to_json(),
+            );
+            // The finale closes two tabs.
+            app.add_tab(SPACE_B, crate::tabs::Placement::End);
+        }
+        _ => {}
+    }
+}
+
+/// Saves the session with its two workspaces, checks the file, and brings
+/// them back from it as a start would.
+fn restore_saved_spaces(app: &mut App) {
+    // The full run has "clear on exit" on, which keeps the tabs out of the file.
+    let held_clear = std::mem::replace(&mut app.settings.value.exit_clear, false);
+    crate::session::save(app);
+    app.settings.value.exit_clear = held_clear;
+    check("workspaces-are-flushed", crate::store::flush(Duration::from_secs(2)), "writer did not finish in 2 s");
+    let path = app.persist.paths().map(|(s, _)| s).unwrap_or_default();
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    let other = &v["spaces"]["others"][0];
+    check(
+        "workspaces-are-in-the-session-file",
+        v["tabs"][0]["url"] == SPACE_A
+            && v["spaces"]["name"] == "Workspace 1"
+            && other["name"] == "Work"
+            && other["tabs"][0]["url"] == SPACE_B,
+        &text,
+    );
+    let Some(dir) = path.parent() else { return check("workspaces-come-back", false, "no profile") };
+    let saved = crate::store::Store::<crate::session::Session>::new(dir).load().value;
+    let old = tab_order(app);
+    // Without workspaces, as a window is at the start.
+    if let Some(work) = app.win().tabs.space_beside(1) {
+        crate::workspaces::delete(app, work);
+    }
+    let restored = crate::session::restore(app, &saved).is_some();
+    // Only once the others are there (`restore_saved_groups`).
+    if restored {
+        for id in old {
+            app.close_tab(id, false);
+        }
+    }
+    let list = space_list(app);
+    let want = [("Workspace 1", [SPACE_A]), ("Work", [SPACE_B])];
+    let same = list.len() == 2 && list.iter().zip(want).all(|((name, urls), want)| *name == want.0 && *urls == want.1);
+    let work = app.win().tabs.space_beside(1).map(|id| app.win().tabs.space_tabs(id)).unwrap_or_default();
+    let asleep = work.iter().all(|&id| app.view(id).is_none());
+    check(
+        "workspaces-come-back",
+        restored && same && asleep && space_name(app) == "Workspace 1",
+        format!("{list:?}, the other's page not loaded yet: {asleep}"),
+    );
+    remember("space-a", app.win().tabs.active().map_or(-1, i64::from));
+    remember("space-b", work.first().map_or(-1, |&id| i64::from(id)));
 }
 
 // ---- Dragging on the bookmarks bar (suite `bookmarks-drag`) ----
@@ -29311,6 +29609,7 @@ mod tests {
                 "customize",
                 "bookmarks-drag",
                 "split-view",
+                "workspaces",
             ]
         );
     }
@@ -29379,8 +29678,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("split-view,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1190..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("workspaces,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1245..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

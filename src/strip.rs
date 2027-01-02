@@ -1395,6 +1395,22 @@ mod tests {
     }
 
     #[test]
+    fn a_closed_window_keeps_its_workspaces_and_forgets_in_all_of_them() {
+        let (mut tabs, mut ids) = (Tabs::default(), crate::tabs::TabIds::default());
+        let [_, b] = ["https://a.test/", "https://b.test/"].map(|url| tabs.insert(ids.next(), url, Placement::End));
+        let second = tabs.add_space(&mut ids).expect("room");
+        assert!(tabs.send_to_space(b, second));
+        let mut c = ClosedTabs::default();
+        c.remember_window(&tabs, WindowState::default());
+        assert_eq!(c.newest_first().next().expect("just remembered").1.count(), 2, "of both workspaces");
+        c.forget("https://a.test/");
+        let entry = c.newest_first().next().expect("the other workspace has a tab").1;
+        assert_eq!((entry.count(), entry.face().url), (1, "https://b.test/"));
+        c.forget("https://b.test/");
+        assert_eq!(c.len(), 0);
+    }
+
+    #[test]
     fn a_window_with_nothing_to_bring_back_is_not_remembered() {
         let mut c = ClosedTabs::default();
         c.remember_window(&window_of(&["about:blank"], 0), WindowState::default());
