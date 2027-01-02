@@ -1,0 +1,28 @@
+# Throwaway: finds where a quiet install hangs. Never merged.
+name: winget try
+on: push
+permissions: {contents: read}
+jobs:
+  try:
+    runs-on: windows-2025
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - shell: pwsh
+        run: |
+          # What a local manifest meets and one from winget's own source should not.
+          # github.com as a trusted site: winget then marks the file as it marks
+          # one from its own source (URLZONE_TRUSTED).
+          New-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings\ZoneMap\Domains\github.com' -Force | Out-Null
+          Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings\ZoneMap\Domains\github.com' https 2 -Type DWord
+          winget settings --enable LocalManifestFiles
+          winget validate --manifest m; "validate: $LASTEXITCODE"
+          winget install --manifest m --silent --accept-package-agreements --accept-source-agreements --disable-interactivity; "install: $LASTEXITCODE"
+          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object DisplayName -like 'Taser*' | Format-List DisplayName, DisplayVersion
+          Test-Path "$env:LOCALAPPDATA\Programs\Taser\taser.exe"
+          winget list --name Taser --accept-source-agreements --disable-interactivity
+          winget uninstall --manifest m --silent --disable-interactivity; "uninstall: $LASTEXITCODE"
+          Start-Sleep 5
+          Test-Path "$env:LOCALAPPDATA\Programs\Taser\taser.exe"
+          exit 0

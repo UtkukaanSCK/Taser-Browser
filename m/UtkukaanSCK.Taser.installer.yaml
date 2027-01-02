@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.12.0.schema.json
+PackageIdentifier: UtkukaanSCK.Taser
+PackageVersion: 0.7.0
+InstallerType: exe
+Scope: user
+InstallModes:
+- interactive
+- silent
+InstallerSwitches:
+  Silent: --quiet
+  SilentWithProgress: --quiet
+UpgradeBehavior: install
+ReleaseDate: 2027-01-02
+Dependencies:
+  PackageDependencies:
+  - PackageIdentifier: Microsoft.EdgeWebView2Runtime
+ProductCode: Taser
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/UtkukaanSCK/Taser-Browser/releases/download/v0.7.0/taser-setup.exe
+  InstallerSha256: E04A2D9E4A4E50C080F6656930B774828699A52DA3F56DE53905DCB6FD1A7BDF
+- Architecture: arm64
+  InstallerUrl: https://github.com/UtkukaanSCK/Taser-Browser/releases/download/v0.7.0/taser-setup-arm64.exe
+  InstallerSha256: A87E5EAAF83167D75EA404BD75AE04A6CE14F67106F5631905CB941250B454B8
+ManifestType: installer
+ManifestVersion: 1.12.0
