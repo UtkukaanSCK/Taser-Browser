@@ -162,7 +162,11 @@ fn run(app: &mut App, p: &mut Probe) {
                 let rest: Vec<_> = app.win().tabs.iter().map(|t| format!("{:?}", t.rest)).collect();
                 out(&format!("tabs: {}", rest.join(", ").chars().take(200).collect::<String>()));
             }
-            if var("XB_PROBE_FLOW") == "typed" {
+            // Quiet spells, in which the extensions' workers end.
+            if var("XB_PROBE_FLOW") == "long" && p.n % 5 == 4 && since < secs(50) {
+                return;
+            }
+            if matches!(var("XB_PROBE_FLOW").as_str(), "typed" | "long") {
                 if p.n % 4 != 3 || p.tabs.is_empty() {
                     app.handle(UserEvent::Ui(crate::win::WinId::FIRST, crate::commands::UiCommand::NewTab));
                     if let Some(id) = app.win().tabs.active() {
@@ -226,6 +230,24 @@ fn run(app: &mut App, p: &mut Probe) {
             let said = p.answer.lock().unwrap().clone();
             if let Some(said) = said {
                 let took = since.as_millis();
+                // Still the blank page: the navigation stands.
+                if said.contains("complete  ") && p.waited < 6 {
+                    if since > secs(2 + 4 * u64::from(p.waited)) {
+                        out(&format!("STALLED {} after {took} ms: {said}", p.sites[p.n]));
+                        p.waited += 1;
+                        *p.answer.lock().unwrap() = None;
+                        let into = p.answer.clone();
+                        if let Some(v) = app.view(p.tab) {
+                            let _ = v.evaluate_script_with_callback(
+                                "document.readyState+' '+location.host+' '+document.title.slice(0,40)",
+                                move |r| {
+                                    *into.lock().unwrap() = Some(r);
+                                },
+                            );
+                        }
+                    }
+                    return;
+                }
                 out(&format!("{} {} ms {} {said}", if took > 2500 { "SLOW" } else { "ok" }, took, p.sites[p.n]));
                 next(app, p);
             } else if since > secs(3 + 5 * u64::from(p.waited)) {

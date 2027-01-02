@@ -29,9 +29,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ext: [none, common]
-        part: [0, 1]
-        flow: [asleep]
+        ext: [common]
+        part: [0, 1, 2]
+        flow: [long]
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -59,6 +59,11 @@ jobs:
             $env:XB_PROBE_SITES = ($pick | ForEach-Object { $_, $_, $_, $_ }) -join ' '
             $p = Start-Process .\taser.exe -PassThru
             if (-not $p.WaitForExit(840000)) { Write-Output 'TIMEOUT'; $p.Kill() }
+          } elseif ($env:XB_PROBE_FLOW -eq 'long') {
+            $mine = ($env:XB_PROBE_SITES -split ' ')[0..7]
+            $env:XB_PROBE_SITES = (1..6 | ForEach-Object { $mine }) -join ' '
+            $p = Start-Process .\taser.exe -PassThru
+            if (-not $p.WaitForExit(960000)) { Write-Output 'TIMEOUT'; $p.Kill() }
           } elseif ($env:XB_PROBE_FLOW -eq 'typed') {
             # Every site twice, the second time from the cache and with cookies.
             $env:XB_PROBE_SITES = "$env:XB_PROBE_SITES $env:XB_PROBE_SITES"
