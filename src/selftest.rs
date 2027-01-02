@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1791;
+const EXPECTED_CHECKS: u32 = 1792;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1303;
+const FINAL_STEP: u32 = 1305;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -134,7 +134,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "workspaces", first: 1260, last: 1276, needs_overlay: true, checks: 18 },
     Suite { name: "page-menu", first: 1277, last: 1287, needs_overlay: false, checks: 11 },
     Suite { name: "tab-release", first: 1288, last: 1291, needs_overlay: false, checks: 3 },
-    Suite { name: "hung-page", first: 1292, last: 1303, needs_overlay: false, checks: 10 },
+    Suite { name: "hung-page", first: 1292, last: 1305, needs_overlay: false, checks: 11 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1675,8 +1675,10 @@ const DELAYS: &[u64] = &[
     300, // 1299 check the mark; reload with its button (gate: it hangs)
     500, // 1300 check both pages; to the window it opened (gate: loaded again)
     300, // 1301 check that one is marked as crashed; Ctrl+R (gate: in front)
-    500, // 1302 check it is back (gate: loaded again)
-    900, // 1303 close one tab; last tab close quits (gate: restored, two tabs)
+    500, // 1302 check it is back; keep it busy for good (gate: loaded again)
+    900, // 1303 an address of its site, without a press in it
+    300, // 1304 check that page is there (gate: loaded)
+    900, // 1305 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -12488,7 +12490,7 @@ fn run(app: &mut App, n: u32) {
         1260..=1276 => workspaces_step(app, n),
         1277..=1287 => page_menu_step(app, n),
         1288..=1291 => tab_release_step(app, n),
-        1292..=1302 => hung_page_step(app, n),
+        1292..=1304 => hung_page_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -29300,6 +29302,7 @@ fn workspaces_step(app: &mut App, n: u32) {
 
 const HUNG_A: &str = "https://example.com/?hung=a&icon=none";
 const HUNG_B: &str = "https://example.com/?hung=b&icon=none";
+const HUNG_C: &str = "https://example.com/?hung=c&icon=none";
 
 fn hung_page_gate(n: u32) -> Option<Gate> {
     fn hung(app: &App) -> bool {
@@ -29320,6 +29323,8 @@ fn hung_page_gate(n: u32) -> Option<Gate> {
         .and(in_page(|| "document.readyState".to_string(), |r| r == "complete")),
         1301 => Gate::app(|app| app.win().tabs.active() == Some(recalled_tab("hung-b")) && answered()),
         1302 => Gate::app(|app| loaded(app, HUNG_B) && !app.policy.is_crashed(recalled_tab("hung-b")) && answered())
+            .and(in_page(|| "document.readyState".to_string(), |r| r == "complete")),
+        1304 => Gate::app(|app| loaded(app, HUNG_C) && !app.policy.is_crashed(recalled_tab("hung-b")) && answered())
             .and(in_page(|| "document.readyState".to_string(), |r| r == "complete")),
         // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
         _ => return None,
@@ -29395,9 +29400,16 @@ fn hung_page_step(app: &mut App, n: u32) {
             let sc = press(app, vk::R, CTRL);
             check("page-that-hung-with-it-takes-the-reload-keys", sc == Some(Shortcut::Reload), format!("{sc:?}"));
         }
+        1302 => {
+            page_eval(app, "page-that-hung-with-it-is-back", "location.href", |r| {
+                check("page-that-hung-with-it-is-back", r.contains("hung=b"), &r);
+            });
+            page_js(app, "setTimeout(() => { while (true) {} }, 200)");
+        }
+        1303 => app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(HUNG_C.into()))),
         // The finale closes the two tabs.
-        1302 => page_eval(app, "page-that-hung-with-it-is-back", "location.href", |r| {
-            check("page-that-hung-with-it-is-back", r.contains("hung=b"), &r);
+        1304 => page_eval(app, "address-typed-over-a-page-that-hangs-loads", "location.href", |r| {
+            check("address-typed-over-a-page-that-hangs-loads", r.contains("hung=c"), &r);
         }),
         _ => {}
     }

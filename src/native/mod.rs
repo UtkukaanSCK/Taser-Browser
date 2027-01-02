@@ -95,6 +95,7 @@ mod error_page;
 mod extensions;
 mod favicon;
 mod fullscreen;
+mod hang;
 #[cfg(windows)]
 mod identity;
 #[cfg(windows)]
@@ -122,6 +123,7 @@ pub use error_page::*;
 pub use extensions::*;
 pub use favicon::*;
 pub use fullscreen::*;
+pub use hang::*;
 #[cfg(windows)]
 pub use identity::*;
 #[cfg(windows)]

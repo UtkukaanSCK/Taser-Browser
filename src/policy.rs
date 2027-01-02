@@ -558,6 +558,11 @@ pub enum Event {
     Loaded,
     /// A page that did not answer does again (`on_page_failed` asked it).
     Answers,
+    /// The page asked as the user left it (`leave_page`, which counted it)
+    /// had `LEAVE_TIME` to answer or to make way.
+    LeaveLate(u32),
+    /// The process of that page is busy: no dialog of the page is waited for.
+    LeaveBusy(u32),
     /// WebView2 was about to open `uri` in another application (and was
     /// stopped). `user`: the page had a user gesture for it.
     ExternalLaunch { uri: String, origin: String, user: bool },
@@ -588,9 +593,14 @@ pub struct State {
     /// Tabs whose page does not answer: its renderer is busy, and with it
     /// every page that shares it (a window it opened).
     hung: Vec<TabId>,
-    /// Hung tabs the user reloads: loaded again once their renderer, which
-    /// was told to end, has gone.
-    reloading: Vec<TabId>,
+    /// Hung tabs the user reloads, or gave an address (the one here): loaded
+    /// once their renderer, which was told to end, has gone.
+    reloading: Vec<(TabId, Option<String>)>,
+    /// Tabs given an address while their page has not answered yet, each with
+    /// its number (`leaves`) and the address (`leave_page`).
+    leaving: Vec<(TabId, u32, String)>,
+    /// How many times an address was given to a tab.
+    leaves: u32,
     pub launch: ExternalLaunch,
     /// Launches without a user gesture, dropped unseen.
     #[cfg(feature = "selftest")]
@@ -628,24 +638,44 @@ impl State {
     /// the same site either.
     pub fn reload_ends_page(&mut self, tab: TabId) -> bool {
         let hung = self.is_hung(tab);
-        if hung && !self.reloading.contains(&tab) {
-            self.reloading.push(tab);
+        if hung && !self.reloading.iter().any(|(t, _)| *t == tab) {
+            self.reloading.push((tab, None));
         }
         hung
     }
 
+    /// The user gave `tab`, whose page hangs, the address `url`: that one is
+    /// loaded once the page has ended.
+    fn load_after_end(&mut self, tab: TabId, url: String) {
+        self.reloading.retain(|(t, _)| *t != tab);
+        self.reloading.push((tab, Some(url)));
+    }
+
+    /// The user gave `tab` the address `url`. The number of that.
+    fn leaves(&mut self, tab: TabId, url: String) -> u32 {
+        self.leaves = self.leaves.wrapping_add(1);
+        self.leaving.retain(|(t, ..)| *t != tab);
+        self.leaving.push((tab, self.leaves, url));
+        self.leaves
+    }
+
+    /// Whether the page of `tab` still keeps address `number` waiting.
+    fn still_leaving(&self, tab: TabId, number: u32) -> bool {
+        self.leaving.iter().any(|(t, n, _)| *t == tab && *n == number)
+    }
+
     /// Whether `tab`, whose renderer has just gone, was waiting for that to
-    /// load again. Asked once.
-    pub fn take_reloading(&mut self, tab: TabId) -> bool {
-        let waited = self.reloading.contains(&tab);
-        self.reloading.retain(|t| *t != tab);
-        waited
+    /// load again; the address to load, if the user gave one. Asked once.
+    pub fn take_reloading(&mut self, tab: TabId) -> Option<Option<String>> {
+        let at = self.reloading.iter().position(|(t, _)| *t == tab)?;
+        Some(self.reloading.remove(at).1)
     }
 
     /// (Not `reloading`: the question to the page can come back as its
     /// renderer ends, before WebView2 says that it did.)
     fn answers(&mut self, tab: TabId) {
         self.hung.retain(|t| *t != tab);
+        self.leaving.retain(|(t, ..)| *t != tab);
     }
 
     /// The certificate of the server of `request` failed while the tab's
@@ -704,6 +734,29 @@ pub fn on_event(app: &mut App, tab: TabId, ev: Event) {
         Event::Failed => app.policy.set_failed(tab, true),
         Event::Loaded => app.policy.crashed.retain(|t| *t != tab),
         Event::Answers => app.policy.answers(tab),
+        Event::LeaveLate(number) => {
+            if app.policy.still_leaving(tab, number)
+                && let Some(view) = app.page_view(tab)
+            {
+                log!("the page of a tab keeps the address given to the tab from loading");
+                let proxy = app.proxy().clone();
+                crate::native::measure_hang(view, move |busy| {
+                    if busy {
+                        let _ = proxy.send_event(UserEvent::Policy(tab, Event::LeaveBusy(number)));
+                    }
+                });
+            }
+            return;
+        }
+        Event::LeaveBusy(number) => {
+            if app.policy.still_leaving(tab, number)
+                && let Some(at) = app.policy.leaving.iter().position(|(t, ..)| *t == tab)
+            {
+                let (.., url) = app.policy.leaving.remove(at);
+                end_and_load(app, tab, url);
+            }
+            return;
+        }
         Event::ExternalLaunch { user: false, .. } => {
             #[cfg(feature = "selftest")]
             {
@@ -734,6 +787,41 @@ pub fn on_event(app: &mut App, tab: TabId, ev: Event) {
     app.mark_dirty();
 }
 
+/// How long the page of a tab given another address may keep it waiting before
+/// its process is looked at, which takes `native::measure_hang` 2 s more.
+const LEAVE_TIME: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The user gave `tab` the address `url`, which has begun to load. A page
+/// whose script does not let go keeps an address of its own site waiting for
+/// good, and WebView2 says nothing: it only misses an answer to a press or a
+/// key in the page. So the page is asked, and ended if it does not answer.
+pub fn leave_page(app: &mut App, tab: TabId, url: String) {
+    let number = app.policy.leaves(tab, url);
+    let (proxy, late) = (app.proxy().clone(), app.proxy().clone());
+    let asked = app.page_view(tab).is_some_and(|view| {
+        view.evaluate_script_with_callback("0", move |_| {
+            let _ = proxy.send_event(UserEvent::Policy(tab, Event::Answers));
+        })
+        .is_ok()
+    });
+    if !asked {
+        return app.policy.answers(tab);
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(LEAVE_TIME);
+        let _ = late.send_event(UserEvent::Policy(tab, Event::LeaveLate(number)));
+    });
+}
+
+/// Ends the page of `tab`, which hangs, and loads `url` once it has gone
+/// (`App::on_process_failed`).
+pub fn end_and_load(app: &mut App, tab: TabId, url: String) {
+    app.policy.load_after_end(tab, url);
+    if let Some(view) = app.page_view(tab) {
+        crate::native::end_page(view);
+    }
+}
+
 /// Called for every event of a content tab, before the app handles it.
 pub fn on_page(app: &mut App, tab: TabId, ev: &PageEvent) {
     // A request belongs to the page that made it.
@@ -755,6 +843,22 @@ pub fn on_switch(app: &mut App) {
     app.policy.launch.dismiss();
     sync_question(app);
     crate::webstore::on_switch(app);
+}
+
+/// How long the message of a page that hangs is up.
+const HUNG_TIME: std::time::Duration = std::time::Duration::from_secs(12);
+
+/// Says over the page that it hangs and what frees it: the mark in the address
+/// box is easy to miss, and is not there while an address is being typed.
+fn say_hung(app: &mut App, tab: TabId) {
+    if app.win().tabs.active() != Some(tab) {
+        return;
+    }
+    let text = match app.settings.value.shortcuts.first_label(crate::keymap::Action::Reload) {
+        Some(keys) => crate::i18n::tf("security.hung.status", &[("keys", &keys)]),
+        None => crate::i18n::t("security.hung.status-no-keys").to_owned(),
+    };
+    crate::page_tools::say_for(app, &text, HUNG_TIME);
 }
 
 /// A content tab's renderer failed. A hung renderer may still answer again:
@@ -780,6 +884,10 @@ pub fn on_page_failed(app: &mut App, tab: TabId, failure: Failure) {
             if asked.is_ok() {
                 app.policy.hung.push(tab);
                 app.mark_dirty();
+                if let Some(view) = app.page_view(tab) {
+                    crate::native::measure_hang(view, |_| {});
+                }
+                say_hung(app, tab);
             }
         }
         Failure::RendererUnresponsive | Failure::Browser => {}
@@ -892,9 +1000,12 @@ pub fn render_js(app: &mut App) -> String {
     let wins = &app.wins;
     let tabs = &wins.current().tabs;
     let policy = &mut app.policy;
-    for list in [&mut policy.crashed, &mut policy.failed, &mut policy.hung, &mut policy.reloading] {
-        list.retain(|t| wins.iter().any(|(_, w)| w.tabs.get(*t).is_some()));
+    let there = |t: TabId| wins.iter().any(|(_, w)| w.tabs.get(t).is_some());
+    for list in [&mut policy.crashed, &mut policy.failed, &mut policy.hung] {
+        list.retain(|t| there(*t));
     }
+    policy.reloading.retain(|(t, _)| there(*t));
+    policy.leaving.retain(|(t, ..)| there(*t));
     let active = tabs.active().and_then(|id| tabs.get(id));
     let state = match active {
         Some(t) if policy.is_crashed(t.id) => "crashed",
@@ -923,14 +1034,32 @@ mod tests {
     fn only_a_hung_page_is_ended_to_reload_it() {
         let mut state = State { hung: vec![1, 2], ..Default::default() };
         assert!(!state.reload_ends_page(3), "answers: an ordinary reload");
-        assert!(!state.take_reloading(3));
+        assert_eq!(state.take_reloading(3), None);
         assert!(state.reload_ends_page(1));
         assert!(state.reload_ends_page(1), "pressed again while it ends");
         state.answers(1);
-        assert!(state.take_reloading(1), "the question came back first");
-        assert!(!state.take_reloading(1), "loaded again once");
-        assert!(!state.take_reloading(2), "shared the renderer, not reloaded by the user");
+        assert_eq!(state.take_reloading(1), Some(None), "the question came back first");
+        assert_eq!(state.take_reloading(1), None, "loaded again once");
+        assert_eq!(state.take_reloading(2), None, "shared the renderer, not reloaded by the user");
         assert!(state.is_hung(2));
+        // An address given while it ends is the one that loads.
+        assert!(state.reload_ends_page(2));
+        state.load_after_end(2, "https://example.com/".into());
+        assert!(state.reload_ends_page(2));
+        assert_eq!(state.take_reloading(2), Some(Some("https://example.com/".into())));
+    }
+
+    #[test]
+    fn only_the_last_address_given_to_a_page_that_does_not_answer_waits() {
+        let mut state = State::default();
+        let first = state.leaves(1, "https://example.com/a".into());
+        let other = state.leaves(2, "https://example.com/".into());
+        let second = state.leaves(1, "https://example.com/b".into());
+        assert!(!state.still_leaving(1, first));
+        assert!(state.still_leaving(1, second) && !state.still_leaving(2, second));
+        state.answers(1);
+        assert!(!state.still_leaving(1, second), "it answered, or another page is there");
+        assert!(state.still_leaving(2, other));
     }
 
     #[test]
