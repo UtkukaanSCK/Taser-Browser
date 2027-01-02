@@ -334,6 +334,15 @@ impl NewTabSettings {
         }
     }
 
+    /// Whether the words on the background are white, not black. A picture goes
+    /// by its main colour; before that is known they are white.
+    pub fn light_text(&self) -> bool {
+        match self.background {
+            Background::Wallpaper => self.wallpaper.light_text(),
+            _ => self.seed().is_none_or(Rgb::takes_light_text),
+        }
+    }
+
     /// The colour a blank tab starts in, when the page has one of its own.
     pub fn blank_colour(&self) -> Option<(u8, u8, u8, u8)> {
         let [r, g, b] = self.colour.rgb();
@@ -979,6 +988,7 @@ mod tests {
         choice.apply(NewTabCmd::Colour(Colour([1, 2, 3])), false);
         choice.reset_wallpaper();
         assert_eq!((choice.background, choice.seed()), (Background::Colour, Some(Rgb([1, 2, 3]))));
+        assert!(choice.light_text(), "white words on near black, whatever the theme");
         // The reset of the new tab page takes both.
         choice.apply(NewTabCmd::Wallpaper(Wallpaper::Mono), false);
         choice.apply(NewTabCmd::BehindTabs(false), false);

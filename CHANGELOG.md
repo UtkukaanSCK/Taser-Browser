@@ -3,6 +3,14 @@
 What each release of Taser changed. The release workflow copies a
 version's section into its GitHub release.
 
+## [Unreleased]
+
+### Changed
+
+- Over a color, a wallpaper or a picture, the new tab page no longer puts boxes
+  behind its name, clock, captions and shortcuts, nor discs behind the sites'
+  icons. The words are white or black, whichever stands out.
+
 ## [0.7.0] - 2027-01-02
 
 Two tabs side by side, workspaces, wallpapers and theme colors, a bookmarks

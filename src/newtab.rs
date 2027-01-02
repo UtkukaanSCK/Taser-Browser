@@ -30,10 +30,12 @@
 //! as a `data:image/jpeg;base64,` string of the copy Taser made of it
 //! (`newtab_picture`), a ready wallpaper as a `data:image/svg+xml;base64,`
 //! string (`wallpaper`), drawn as an `<img>` too. Over a picture, a
-//! wallpaper or a colour of the user's own, the content sits right on it: the
-//! wordmark, the clock, each caption and each tile on a see-through surface
-//! of the theme's own (`--frost`), dense enough that text reads over any
-//! pixel (the test in `theme` proves it). Where the strip wears the same
+//! wallpaper or a colour of the user's own, the content sits right on it, with
+//! nothing behind the words and the icons. They are white or black, whichever
+//! stands out (`Look::light_text`, not the theme's choice), with a soft edge of
+//! the other. The search box and the private window's note keep a see-through
+//! surface of the theme's own (`--frost`), dense enough that text reads over
+//! any pixel (the test in `theme` proves it). Where the strip wears the same
 //! picture, `place_script` lays the page's part of it where the strip's ends.
 
 use crate::app::App;
@@ -92,13 +94,16 @@ pub struct Look<'a> {
     pub clock: bool,
     pub search: bool,
     pub paint: Paint<'a>,
+    /// What is behind the page is dark, so the words on it are white. Says
+    /// nothing with `Paint::Theme`, whose words are the theme's.
+    pub light_text: bool,
     /// The user's own shortcuts.
     pub own: &'a [Tile],
 }
 
 impl Default for Look<'_> {
     fn default() -> Self {
-        Self { name: true, clock: false, search: true, paint: Paint::Theme, own: &[] }
+        Self { name: true, clock: false, search: true, paint: Paint::Theme, light_text: false, own: &[] }
     }
 }
 
@@ -169,16 +174,18 @@ pub(crate) const CSS: &str = ":root { color-scheme: light dark; --page: #f1f1f1;
   #xb-bg { position: fixed; top: calc(-1 * var(--wall-y, 0px)); left: calc(-1 * var(--wall-x, 0px)); \
   width: calc(100vw + var(--wall-x, 0px)); height: calc(100vh + var(--wall-y, 0px)); object-fit: cover; \
   z-index: -1; pointer-events: none; } \
-  .plate { border-radius: 16px; } \
-  .over .plate, .over .tile, .over #xb-note, .over input { \
+  .over #xb-note, .over input { \
   background: color-mix(in srgb, var(--surface) var(--frost), transparent); backdrop-filter: blur(16px); } \
+  .over { --on: #000000; --halo: #ffffff; } .over.light { --on: #ffffff; --halo: #000000; } \
+  .over h1, .over #xb-clock, .over .cap, .over .label { color: var(--on); \
+  text-shadow: 0 0 2px var(--halo), 0 0 5px var(--halo), 0 0 10px var(--halo); } \
+  .over h1 { text-shadow: 0 1px 14px color-mix(in srgb, var(--halo) 70%, transparent); } \
+  .over .label { overflow: clip; overflow-clip-margin: 10px; } \
+  .over .icon.pic { background: none; box-shadow: none; } \
   .over .glass { z-index: 1; color: var(--ink); } .over input::placeholder { color: var(--ink); } \
-  .over .plate { width: fit-content; margin-inline: auto; padding-inline: 16px; } \
-  .over h1.plate { padding: 4px 24px; } \
-  .over .cap { color: var(--ink); margin-bottom: 8px; padding-block: 2px; } \
-  .over li { box-sizing: border-box; padding: 4px; } \
-  .over .tile:hover { background: color-mix(in srgb, var(--surface) 92%, transparent); } \
-  .over .tile:focus-visible { outline-color: var(--ink); } \
+  .over .tile:hover, .over .tile:focus-visible { \
+  background: color-mix(in srgb, var(--halo) 28%, transparent); } \
+  .over .tile:focus-visible { outline-color: var(--on); box-shadow: 0 0 0 2px var(--halo); } \
   .over input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; \
   box-shadow: 0 0 0 2px var(--surface); } \
   @media (forced-colors: active) { #xb-bg { display: none; } }";
@@ -240,7 +247,12 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool, look:
     push_tiles(&mut data, marks);
     data.push_str(",\"own\":");
     push_tiles(&mut data, look.own);
-    for (key, on) in [(",\"name\":", look.name), (",\"clock\":", look.clock), (",\"box\":", look.search)] {
+    for (key, on) in [
+        (",\"name\":", look.name),
+        (",\"clock\":", look.clock),
+        (",\"box\":", look.search),
+        (",\"light\":", look.light_text),
+    ] {
         data.push_str(key);
         data.push_str(if on { "true" } else { "false" });
     }
@@ -278,8 +290,8 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool, look:
                : ((s, q) => s.includes('%s') ? s.replace('%s', () => q) : s + q)(form.dataset.search, encodeURIComponent(t)); }}); \
            const back = make('img', {{ id: 'xb-bg', alt: '', hidden: true }}); back.setAttribute('aria-hidden', 'true'); \
            const panel = make('div', {{ id: 'xb-panel' }}); \
-           panel.append(make('h1', {{ className: 'plate', textContent: {product} }}), \
-             make('time', {{ id: 'xb-clock', className: 'plate' }}), form, \
+           panel.append(make('h1', {{ textContent: {product} }}), \
+             make('time', {{ id: 'xb-clock' }}), form, \
              make('section', {{ id: 'xb-note' }}), make('section', {{ id: 'xb-own' }}), \
              make('section', {{ id: 'xb-sites' }}), make('section', {{ id: 'xb-marks' }})); \
            main.append(back, panel); \
@@ -312,7 +324,7 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool, look:
          note.replaceChildren(...(data.private ? [make('h2', {{ textContent: {note_h} }}), \
            make('p', {{ textContent: {note_t} }})] : [])); \
          list('xb-own', 'sr', {own_h}, data.own); \
-         list('xb-sites', 'sr', {sites_h}, data.sites); list('xb-marks', 'cap plate', {marks_h}, data.marks); \
+         list('xb-sites', 'sr', {sites_h}, data.sites); list('xb-marks', 'cap', {marks_h}, data.marks); \
          const title = main.querySelector('h1'); title.hidden = !data.name; \
          d.getElementById('xb-search').hidden = !data.box; \
          const clock = d.getElementById('xb-clock'); clock.hidden = !data.clock; \
@@ -329,6 +341,7 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool, look:
          else if (data.picture !== true) back.removeAttribute('src'); \
          back.hidden = !back.hasAttribute('src'); \
          main.classList.toggle('over', !!(back.hasAttribute('src') || data.colour)); \
+         main.classList.toggle('light', data.light); \
          d.getElementById('xb-panel').hidden = !(data.name || data.clock || data.box || data.private \
            || data.own.length || data.sites.length || data.marks.length); \
          return 'shown'; }})()",
@@ -402,7 +415,14 @@ fn app_script(app: &App, private: bool, held: bool) -> String {
             Paint::Picture(&art)
         }
     };
-    let look = Look { name: choice.name, clock: choice.clock, search: choice.search, paint, own: &own };
+    let look = Look {
+        name: choice.name,
+        clock: choice.clock,
+        search: choice.search,
+        paint,
+        light_text: choice.light_text(),
+        own: &own,
+    };
     script(crate::search::current().box_address(), &sites, &marks, private, &look)
 }
 
@@ -581,7 +601,7 @@ mod tests {
     fn the_page_is_a_centred_column_with_a_wordmark_a_pill_box_and_round_tiles() {
         let js = script("https://duckduckgo.com/?q=", &[], &[], false, &Look::default());
         // The wordmark is the page's `h1`, the product's name as text.
-        assert!(js.contains(r#"make('h1', { className: 'plate', textContent: "Taser" })"#));
+        assert!(js.contains(r#"make('h1', { textContent: "Taser" })"#));
         // The magnifier is built with DOM APIs, hidden from a screen reader.
         assert!(js.contains("createElementNS('http://www.w3.org/2000/svg', name)"));
         assert!(js.contains("'aria-hidden': 'true'") && js.contains("form.append(glass, input)"));
@@ -613,7 +633,7 @@ mod tests {
         );
         // The sites' list is named by a heading only a screen reader gets;
         // the bookmarks' heading is shown, as a caption.
-        assert!(js.contains("list('xb-sites', 'sr', ") && js.contains("list('xb-marks', 'cap plate', "));
+        assert!(js.contains("list('xb-sites', 'sr', ") && js.contains("list('xb-marks', 'cap', "));
         assert!(js.contains("ul.setAttribute('aria-labelledby', id + '-h')"));
         assert!(CSS.contains(".sr { position: absolute; width: 1px; height: 1px;"));
         assert!(
@@ -654,17 +674,24 @@ mod tests {
     #[test]
     fn the_look_goes_to_the_page_as_data() {
         let plain = script("https://duckduckgo.com/?q=", &[], &[], false, &Look::default());
-        assert!(plain.contains(r#""own":[],"name":true,"clock":false,"box":true,"colour":null,"picture":null}"#));
+        assert!(
+            plain.contains(
+                r#""own":[],"name":true,"clock":false,"box":true,"light":false,"colour":null,"picture":null}"#
+            )
+        );
         let own = [Tile::new("https://own.test/a", "Own </script>").unwrap()];
         let colour = Look {
             name: false,
             clock: true,
             search: false,
             paint: Paint::Colour(Colour::parse("#102030").unwrap()),
+            light_text: true,
             own: &own,
         };
         let js = script("https://duckduckgo.com/?q=", &[], &[], false, &colour);
-        assert!(js.contains(r##""name":false,"clock":true,"box":false,"colour":"#102030","picture":null}"##));
+        assert!(
+            js.contains(r##""name":false,"clock":true,"box":false,"light":true,"colour":"#102030","picture":null}"##)
+        );
         assert!(js.contains(r#""own":[["https://own.test/a","#));
         let picture = Look { paint: Paint::Picture("data:image/jpeg;base64,AAAA"), ..Look::default() };
         let js = script("https://duckduckgo.com/?q=", &[], &[], false, &picture);
