@@ -166,6 +166,10 @@ pub struct Tab {
     kind: TabKind,
     /// Whether the page sleeps (`sleep`).
     pub rest: Rest,
+    /// Whether the page is to be closed for having slept long (`tab_release`).
+    pub release: crate::tab_release::Release,
+    /// How far down the page closed there was scrolled, with its address.
+    pub scroll_to: Option<(String, u32)>,
     /// The page has asked for a permission since it was loaded. Nothing says
     /// when such a question is answered, so the tab does not sleep.
     pub asked_permission: bool,
@@ -436,6 +440,8 @@ impl Tabs {
             group: None,
             kind: if url == crate::url::SETTINGS_URL { TabKind::Settings(Section::default()) } else { TabKind::Web },
             rest: Rest::Awake,
+            release: Default::default(),
+            scroll_to: None,
             asked_permission: false,
             container: None,
         };

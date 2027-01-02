@@ -328,7 +328,7 @@ from `settings` with a second tab and an overlay page up, and its first step
 (377) clears them; `language`: step 399 leaves two tabs and the list up,
 and its first step (400) closes them; `downloads`: step 416 leaves two
 tabs, and its first step (417) closes the second; and `windows`: its first step (422)
-clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves, and `bookmark-folders`' (877), `address-basics`' (901), `tab-actions`' (949), `full-page`'s (980), `passwords`' (994), `back-forward`'s (1004), `clear-range`'s (1015), `smooth-tabs`' (1023), `parallel-download`'s (1027), `browser-import`'s (1029), `newtab-look`'s (1040), `theme`'s (1052), `shortcuts`' (1063), `bookmarks-bar`'s (1076), `toolbar-buttons`' (1092), `wallpapers`' (1111), `customize`'s (1128), `bookmarks-drag`'s (1165), `webrtc`'s (1185), `split-view`'s (1190), `identity`'s (1245), `empty-windows`' (1252), `workspaces`' (1260) and `page-menu`'s (1277) close any they find. `SUITES` in `src/selftest.rs` lists
+clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves, and `bookmark-folders`' (877), `address-basics`' (901), `tab-actions`' (949), `full-page`'s (980), `passwords`' (994), `back-forward`'s (1004), `clear-range`'s (1015), `smooth-tabs`' (1023), `parallel-download`'s (1027), `browser-import`'s (1029), `newtab-look`'s (1040), `theme`'s (1052), `shortcuts`' (1063), `bookmarks-bar`'s (1076), `toolbar-buttons`' (1092), `wallpapers`' (1111), `customize`'s (1128), `bookmarks-drag`'s (1165), `webrtc`'s (1185), `split-view`'s (1190), `identity`'s (1245), `empty-windows`' (1252), `workspaces`' (1260), `page-menu`'s (1277) and `tab-release`'s (1288) close any they find. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -388,10 +388,11 @@ sum of the `checks`, which a unit test keeps.
 | `bookmarks-drag` | 1165-1184 | dragging on the bookmarks bar, with made-up bookmarks and drag events made in the strip (no real pointer): items and the page's icon draggable, the mark where an item lands, a reorder drawn and saved, a folder outlined and an item moved into it, a cancelled drag, a dropped link and the page's icon bookmarked, a `javascript:` link refused and the message line saying so, a drop elsewhere on the strip stopped, "Move left" from the item's menu with the keyboard staying on the item, the order in the file | 15 | not measured |
 | `webrtc` | 1185-1189 | the "Network address in calls (WebRTC)" setting, from one tab: standard at first, each choice clicked on the settings page held and saved in `settings.json`, the page drawn from it, and standard again. What a choice does to a page needs a restart and is not in it | 5 | not measured |
 | `split-view` | 1190-1244 | two tabs side by side: joined from the tab menu; both pages shown inside their outlines with the divider between them; a press in the other page (the message sent by script) making its tab active and the address field following; the shortcut to the other side; the divider moved by the command, a double click and the arrow keys; switching away and back; screenshots in dark and light, the active pane's outline thicker; the pair in the session file; a narrow window showing the active page alone; full screen; closing one half; a second window's pair closed with it and brought back with Ctrl+Shift+T; focus without a press changing nothing and the keyboard handed back (to the page, the address bar with what was half typed in it, an open quit question, an open menu), each take, made by the app on the page's view, shown to have raised a focus event and to have had a keyboard to take; `focus()` called by the pane's opener leaving the keyboard with the active page (WebView2 moves nothing for it); keys pressed in the other pane ignored; a pane that keeps taking the keyboard separated, and the tab not holding it when the opener calls `focus()` once it is out of sight; a window the other pane opens with a gesture and no press staying behind; the "Customize" panel opened beside a pair, which leaves the new tab page alone with the panel at its right and the keyboard staying in the panel when the other half's view is focused, both pages back when it closes | 46 | not measured |
-| `identity` | 1245-1251 | sites told Chromium and Taser, not Microsoft Edge, from one tab and a loopback page: its own request and its image's headers, what its script reads; a frame of another site (its own headers, those of the script and image its HTML names, what it reads a moment later) and a worker; a window the page opens at another site (its headers, its image's, what its first script, a later one and a frame in it read); the same page in a private window | 10 | not measured |
+| `identity` | 1245-1251 | sites told Chromium and Taser, not Microsoft Edge, from one tab and a loopback page: its own request and its image's headers, what its script reads; a frame of another site (its own headers, those of the script and image its HTML names, what it reads a moment later) and a worker; a window the page opens at another site (its headers, its image's, what its first script, a later one and a frame in it read); the same page in a private window; the engine's answer kept for the next start | 11 | not measured |
 | `empty-windows` | 1252-1259 | windows a page opens empty (`window.open('')`), from one tab and the two servers of `popups`: refused without a click; with one, a blank tab linked to its opener and hardened like any tab, which the opener writes into and then sends to an address; its page told the browser is Taser, posting back, closing itself and giving the screen back; one sent at once to an address with a tracking parameter showing the cleaned address, still linked; one that cannot be held opening no tab; a `file:` address opening no more than an empty tab | 15 | not measured |
 | `workspaces` | 1260-1276 | workspaces, from two tabs: no button in the strip without any; the panel opened from the main menu, with its note; a new one shown with a new tab and the keyboard in its name field, the name typed (by script) on the strip's button; the other's pages open but hidden, a tab one of them opens staying with it, back with the shortcut and not loaded again; a tab sent over from its menu; both in the session file and back from it, the hidden one's page not loaded; a row of the panel; the last tab closed leaving a new one; deleting, with its question | 18 | not measured |
-| `page-menu` | 1277-1288 | Taser's entries in the menu of a web page, opened with Shift+F10 and kept closed by the test, which reads what it holds and selects an entry: a link's entries in order, WebView2's new window entry gone; the link in a tab behind, beside the page, in a private and in a new window; the selected text's search after "Copy", opened in front; an image in a tab behind; no split view on a pinned tab; none of the entries on a `javascript:` link; then the last tabs close | 13 | not measured |
+| `page-menu` | 1277-1287 | Taser's entries in the menu of a web page, opened with Shift+F10 and kept closed by the test, which reads what it holds and selects an entry: a link's entries in order, WebView2's new window entry gone; the link in a tab behind, beside the page, in a private and in a new window; the selected text's search after "Copy", opened in front; an image in a tab behind; no split view on a pinned tab; none of the entries on a `javascript:` link | 11 | not measured |
+| `tab-release` | 1288-1292 | long-asleep tabs, from one tab, two behind it on a tall loopback page and the times cut to half a second: the one nobody touched loses its page and keeps its tab, title and address; the one given a user gesture sleeps on; the first, selected, is loaded and scrolled where it was; then the last tabs close | 5 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -455,11 +456,11 @@ does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
 A new step goes in front of the finale, `FINAL_STEP` (it closes the last tab
-and ends a full run), so it joins the last suite, `page-menu`: see the
-`xb-selftest` skill for what to update. `page-menu` starts from one tab of
-the window (its first step closes what the suite before left), and its last
-step before the finale opens the second tab the finale closes: a step added
-to it must leave one window with two tabs there.
+and ends a full run), so it joins the last suite, `tab-release`: see the
+`xb-selftest` skill for what to update. `tab-release` starts from one tab
+of the window (its first step closes what the suite before left), and its
+last step before the finale leaves the two tabs the finale closes: a step
+added to it must leave one window with two tabs there.
 
 #### Test hosts
 
@@ -767,6 +768,50 @@ the same PC from the same code, it adds 119,808 bytes (1,844,736 →
 1,964,544 B; the release workflow's runner builds 0.3.0 6,656 bytes larger
 than this PC does).
 
+`build/measure.py start old=<exe> new=<exe>` does the same runs for several
+builds in turn, each on a scratch profile (it needs `pip install psutil`). On
+2027-01-02 it compared the change to Taser's own browser identity (0f2904a
+and the commit after it) with the one before, and with the engine's answer
+kept in `engine.json`; two GitHub `windows-latest` runners, median of 10
+after a warm-up, ui-ready in ms:
+
+| | runner 1 | runner 2 |
+| --- | --- | --- |
+| before the identity (ab68dad) | 591 | 465 |
+| asking the engine at every start (41adacb) | 666 | 508 |
+| the answer kept | 595 | 457 |
+
+### Memory with tabs open
+
+`build/measure.py tabs 6 <exe>` opens ten tabs of a local page that holds
+about 30 MB of objects, 3,000 elements, a timer and an animation, and prints
+the memory and processor time of all of Taser's processes: with the tabs
+just loaded, minimized, restored, and 6 minutes later, with tabs set to sleep
+after 5. Measured on 2027-01-02 at 41adacb on a GitHub `windows-latest`
+runner, one run:
+
+| | in use | committed | processor, of one core |
+| --- | --- | --- | --- |
+| one new tab | 144 MB | 134 MB | 1.1% |
+| ten more tabs, just loaded | 1,225 MB | 1,322 MB | 6.5% |
+| the window minimized | 647 MB | 731 MB | 0.7% |
+| 6 minutes later, tabs asleep | 126 MB | 726 MB | 0.1% |
+
+"In use" is memory no other process shares and that is in RAM; "committed"
+also counts what Windows has moved out of it. Sleeping empties the RAM but
+does not give the memory back to Windows: only closing the page does.
+
+With `src/tab_release.rs`, built with one minute in place of its hour and
+measured the same day after 8 minutes, the pages nobody had touched were
+closed: 102 MB in use and 210 MB committed, in 9 processes instead of 18. All
+ten tabs here are such pages; of a user's own tabs only some are.
+
+Tried and left out: asking WebView2 for its low memory level
+(`MemoryUsageTargetLevel`) on every tab as it is hidden. Just after loading,
+338 MB were in use instead of 1,225, but half a minute later, minimized and with the pages'
+timers running, 615 MB instead of 647, and the committed memory was the same.
+Hiding the webviews of a minimized window saved half a percent of one core.
+
 ## Icon
 
 `assets/taser.ico` (16, 24, 32, 48 and 256 px) is drawn by
@@ -983,6 +1028,7 @@ language is a table, a `Language` variant and its cases in
 | `src/workspaces.rs` | workspaces on screen: their UI commands, the panel's view, the tab menu's items, switching and deleting |
 | `src/split_view.rs` | split view on screen: the panes' frames, what the UI page is told to draw around them, joining, separating and moving between the two, and keeping the keyboard with the active one |
 | `src/tab_groups.rs` | tab group commands from the tab menu and the strip's chips, the group menu and closing a group |
+| `src/tab_release.rs` | long-asleep tabs: which page may be closed without losing anything, asking it, closing it, scrolling it back when it is loaded again |
 | `src/url.rs` | address bar input → URL or search; scheme blocking |
 | `src/search.rs` | what the address bar searches with: the chosen engine, the user's own (its checks) and the `@` keywords |
 | `src/url_clean.rs` | tracking-parameter removal and the https form of an http address (pure) |
@@ -1101,6 +1147,7 @@ language is a table, a `Language` variant and its cases in
 | `deny.toml` | what `cargo deny check` allows: advisories, licences, sources (CI runs it) |
 | `rustfmt.toml`, `.gitattributes`, `.git-blame-ignore-revs` | formatting (120 columns), LF line endings, the formatting commit `git blame` skips |
 | `build.rs`, `build/res.rs` | embeds the icon, the version (Properties > Details) and, for Setup, its manifest in the exe; stops a release build without `+crt-static` |
+| `build/measure.py` | measures start-up, and memory and processor time with tabs open, of release builds ("Memory with tabs open") |
 | `build/make_notices.py`, `build/licenses/` | writes `THIRD-PARTY-NOTICES.txt` from `Cargo.lock`; licence texts two crates do not carry |
 | `THIRD-PARTY-NOTICES.txt` | licences of every crate built into the exes (generated) |
 | `CHANGELOG.md`, `SECURITY.md` | what each release changed; how to report a security problem |

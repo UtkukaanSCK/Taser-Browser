@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1779;
+const EXPECTED_CHECKS: u32 = 1783;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1288;
+const FINAL_STEP: u32 = 1292;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -129,10 +129,11 @@ const SUITES: &[Suite] = &[
     Suite { name: "bookmarks-drag", first: 1165, last: 1184, needs_overlay: true, checks: 15 },
     Suite { name: "webrtc", first: 1185, last: 1189, needs_overlay: false, checks: 5 },
     Suite { name: "split-view", first: 1190, last: 1244, needs_overlay: true, checks: 46 },
-    Suite { name: "identity", first: 1245, last: 1251, needs_overlay: false, checks: 10 },
+    Suite { name: "identity", first: 1245, last: 1251, needs_overlay: false, checks: 11 },
     Suite { name: "empty-windows", first: 1252, last: 1259, needs_overlay: false, checks: 15 },
     Suite { name: "workspaces", first: 1260, last: 1276, needs_overlay: true, checks: 18 },
-    Suite { name: "page-menu", first: 1277, last: 1288, needs_overlay: false, checks: 13 },
+    Suite { name: "page-menu", first: 1277, last: 1287, needs_overlay: false, checks: 11 },
+    Suite { name: "tab-release", first: 1288, last: 1292, needs_overlay: false, checks: 5 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -243,6 +244,7 @@ pub fn prepare_profile(profile: Option<&std::path::Path>) {
         "window.json",
         "history.jsonl",
         "site-icons.json",
+        "engine.json",
         "bookmarks.json",
         "settings.json",
         "extensions.json",
@@ -1658,7 +1660,11 @@ const DELAYS: &[u64] = &[
     300, // 1285 check that window; choose the new window (gate: its page loaded)
     300, // 1286 check that window; the menu of a link that is no web address (gate: its page loaded)
     300, // 1287 check it has none of the entries (gate: a menu asked for)
-    900, // 1288 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 1288 a page in front and two behind it (gate: one window, idle)
+    300, // 1289 one is scrolled, one gets a click; short times to sleep (gate: all loaded)
+    300, // 1290 check the first has no page and the other sleeps on; go to it (gate: both so)
+    300, // 1291 check it is scrolled as it was; two tabs (gate: loaded and scrolled)
+    900, // 1292 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4371,6 +4377,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| empty_windows_gate(n))
                 .or_else(|| workspaces_gate(n))
                 .or_else(|| page_menu_gate(n))
+                .or_else(|| tab_release_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
@@ -12467,6 +12474,7 @@ fn run(app: &mut App, n: u32) {
         1252..=1259 => empty_windows_step(app, n),
         1260..=1276 => workspaces_step(app, n),
         1277..=1287 => page_menu_step(app, n),
+        1288..=1291 => tab_release_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -29702,6 +29710,8 @@ fn identity_step(app: &mut App, n: u32) {
                 sent.len() >= 2 && sent.iter().all(|h| names_taser(h)),
                 format!("{sent:?}"),
             );
+            let kept = app.identity.is_kept(&app.environment);
+            check("identity-kept-for-the-next-start", kept, "engine.json");
             page_eval(app, "identity-seen-by-pages", IDENTITY_JS, |r| check_identity("identity-seen-by-pages", &r));
             // Each is a DevTools target of its own, given the identity apart.
             page_js(app, IDENTITY_TARGETS_JS);
@@ -29787,7 +29797,6 @@ fn empty_windows_gate(n: u32) -> Option<Gate> {
         1256 => popup_closed_gate(),
         1257 => Gate::app(|app| loaded(app, &popup_url_b("/child?keep=2"))),
         1258 | 1259 => Gate::app(|app| idle(app) && answered()).and(returned()),
-        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
         _ => return None,
     })
 }
@@ -29925,8 +29934,88 @@ fn empty_windows_step(app: &mut App, n: u32) {
                 tabs.to_json(),
             );
             close_extra_tabs(app);
-            // Two tabs for the finale.
-            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        _ => {}
+    }
+}
+
+// ---- Long-asleep tabs whose page is closed (suite `tab-release`) ----
+
+/// The tall page (`serve_tall_page`) as `name`.
+fn release_url(name: &str) -> String {
+    format!("http://127.0.0.1:{}/?{name}", recall("rl-port"))
+}
+
+fn tab_release_gate(n: u32) -> Option<Gate> {
+    use crate::tab_release::Release;
+    Some(match n {
+        1288 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        1289 => Gate::app(|app| {
+            loaded(app, &release_url("front"))
+                && tab_loaded(app, recall("rl-read") as TabId, &release_url("read"))
+                && tab_loaded(app, recall("rl-used") as TabId, &release_url("used"))
+        }),
+        1290 => Gate::app(|app| {
+            app.view(recall("rl-read") as TabId).is_none()
+                && asleep(app, "rl-used")
+                && app.win().tabs.get(recall("rl-used") as TabId).is_some_and(|t| t.release == Release::Kept)
+        }),
+        1291 => Gate::app(|app| loaded(app, &release_url("read"))).and(Script {
+            view: page_view,
+            js: || "String(Math.round(scrollY))".to_string(),
+            ok: |r| r != "0",
+        }),
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+fn tab_release_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    let tab = |key| recall(key) as TabId;
+    match n {
+        1288 => {
+            app.foreground = None;
+            crate::overlay::close(app);
+            close_settings(app);
+            close_extra_tabs(app);
+            remember("rl-port", i64::from(serve_tall_page().unwrap_or(0)));
+            navigate(app, release_url("front"));
+            for (key, name) in [("rl-read", "read"), ("rl-used", "used")] {
+                let made = app.open_tab(&release_url(name), crate::tabs::Placement::End, false);
+                remember(key, made.map_or(-1, i64::from));
+            }
+        }
+        1289 => {
+            if let Some(v) = app.view(tab("rl-read")) {
+                crate::native::run_without_gesture(v, "scrollTo(0, 500)", |_| {});
+            }
+            // `ExecuteScript` lends the page a user gesture, as a click is.
+            if let Some(v) = app.view(tab("rl-used")) {
+                let _ = v.evaluate_script("0");
+            }
+            app.sleep_after_override = Some(SHORT_SLEEP);
+            app.release_after_override = Some(SHORT_SLEEP);
+        }
+        1290 => {
+            let read = app.win().tabs.get(tab("rl-read"));
+            check(
+                "a-long-asleep-page-is-closed-and-its-tab-stays",
+                app.view(tab("rl-read")).is_none()
+                    && read.is_some_and(|t| t.url == release_url("read") && t.title == "Tall"),
+                app.win().tabs.to_json(),
+            );
+            let used = app.win().tabs.get(tab("rl-used")).map(|t| t.release);
+            check("a-page-the-user-touched-sleeps-on", asleep(app, "rl-used"), format!("{used:?}"));
+            app.sleep_after_override = None;
+            app.release_after_override = None;
+            app.activate(tab("rl-read"));
+        }
+        1291 => {
+            page_eval(app, "a-closed-page-comes-back-where-it-was", "String(Math.round(scrollY))", |r| {
+                check("a-closed-page-comes-back-where-it-was", r == "500", &r);
+            });
+            app.close_tab(tab("rl-used"), false);
         }
         _ => {}
     }
@@ -30346,8 +30435,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("page-menu,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1277..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("tab-release,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1288..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

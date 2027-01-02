@@ -251,9 +251,12 @@ Versions, platform and processor are the engine's own answers: nothing about
 the computer is made up. This covers tabs (normal, private and in containers), the windows pages open
 and extensions' toolbar popups.
 
-Taser asks the engine what it is once a run, in a hidden page of its own
-that reaches no network, and tries the override on that page before any tab
-gets it. If the answer has a shape Taser does not know, or the engine
+Taser asks the engine what it is in a hidden page of its own that reaches no
+network, and tries the override on that page before any tab gets it. The
+answer is kept in `engine.json` in the profile, so the next start need not
+wait for it; the engine is asked again once its version, Windows' build or
+the processor Taser was built for is another, or the file is missing or not
+as expected. If the answer has a shape Taser does not know, or the engine
 refuses the override, the engine's identity is left as it was, the
 `User-Agent` string included, and `taser.log` says so: tabs then say
 Microsoft Edge everywhere. (Should the engine accept it there and refuse it
