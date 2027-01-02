@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
 <title>Taser: a light, open source web browser for Windows</title>
 <meta name="description" content="A light, free and open source web browser for Windows, written in Rust, with vertical tabs, tab groups, containers, clean links and a reader view.">
-<link rel="canonical" href="https://utkukaansck.github.io/Taser-Browser/">
+<link rel="canonical" href="https://taser.utkukaansck.xyz/">
 <meta property="og:type" content="website">
-<meta property="og:url" content="https://utkukaansck.github.io/Taser-Browser/">
+<meta property="og:url" content="https://taser.utkukaansck.xyz/">
 <meta property="og:title" content="Taser: a light, open source web browser for Windows">
 <meta property="og:description" content="A light, free and open source web browser for Windows, written in Rust, with vertical tabs, tab groups, containers, clean links and a reader view.">
-<meta property="og:image" content="https://utkukaansck.github.io/Taser-Browser/social.png">
+<meta property="og:image" content="https://taser.utkukaansck.xyz/social.png">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="Taser's window beside the words: an open source web browser for Windows, written in Rust">
@@ -26,8 +26,8 @@
   "name": "Taser",
   "alternateName": "Taser Browser",
   "description": "A light, free and open source web browser for Windows, written in Rust, with vertical tabs, tab groups, containers, clean links and a reader view.",
-  "url": "https://utkukaansck.github.io/Taser-Browser/",
-  "image": "https://utkukaansck.github.io/Taser-Browser/social.png",
+  "url": "https://taser.utkukaansck.xyz/",
+  "image": "https://taser.utkukaansck.xyz/social.png",
   "applicationCategory": "BrowserApplication",
   "operatingSystem": "Windows",
   "license": "https://github.com/UtkukaanSCK/Taser-Browser/blob/master/LICENSE",
@@ -37,7 +37,9 @@
 }
 </script>
 <link rel="icon" href="taser.ico">
-<!-- The app's own stylesheet; site.css only adds the page around the window. -->
+<link rel="preload" href="fonts/anybody.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<!-- The app's own stylesheet, for the window; site.css adds the page around it. -->
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="site.css">
 <script src="site.js" defer></script>
@@ -58,7 +60,10 @@
 
 <header class="top">
   <a class="name" href="#main"><img src="icon.png" alt="" width="28" height="28">Taser</a>
-  <a class="link" href="https://github.com/UtkukaanSCK/Taser-Browser">Source code</a>
+  <nav aria-label="Links">
+    <a class="link" href="https://github.com/UtkukaanSCK/Taser-Browser">Source code</a>
+    <a class="link" href="https://utkukaansck.xyz/#projects">More projects</a>
+  </nav>
 </header>
 
 <main id="main" tabindex="-1">
@@ -75,11 +80,11 @@
         <div id="tabs" class="group/tabs flex h-full min-w-[130px] flex-1 items-center overflow-hidden pr-8">
           <div id="tablist" class="relative flex h-full min-w-0 flex-[0_1_auto] items-end px-1.5">
             <span class="chip" id="g-trip" data-color="blue" hidden><span class="truncate">Vienna</span></span>
-            <div class="tab group @container relative h-9 w-[232px] min-w-9 flex-[0_1_232px] aria-selected:z-[1]" role="tab" id="t-trains" data-icon data-group="blue" aria-selected="true"><div class="tab-body"><span class="fav size-4 shrink-0 items-center justify-center"><svg class="icon size-4"><use href="#train"/></svg></span><span class="title min-w-0 flex-1 truncate leading-normal">Night trains</span><span class="close size-6 shrink-0 items-center justify-center text-muted"><svg class="size-3.5"><use href="#x"/></svg></span></div><span class="gline"></span></div>
+            <div class="tab group @container relative h-9 w-[232px] min-w-9 flex-[0_1_232px] aria-selected:z-[1]" role="tab" id="t-trains" data-icon data-group="blue" aria-selected="true"><div class="tab-body"><span class="fav size-4 shrink-0 items-center justify-center"><svg class="icon size-4"><use href="#train"/></svg></span><span class="title min-w-0 flex-1 truncate leading-normal">Trains</span><span class="close size-6 shrink-0 items-center justify-center text-muted"><svg class="size-3.5"><use href="#x"/></svg></span></div><span class="gline"></span></div>
             <div class="tab group @container relative h-9 w-[232px] min-w-9 flex-[0_1_232px] aria-selected:z-[1]" role="tab" id="t-hotels" data-icon data-group="blue" aria-selected="false"><div class="tab-body"><span class="fav size-4 shrink-0 items-center justify-center"><svg class="icon size-4"><use href="#bed"/></svg></span><span class="title min-w-0 flex-1 truncate leading-normal">Hotels</span><span class="close size-6 shrink-0 items-center justify-center text-muted"><svg class="size-3.5"><use href="#x"/></svg></span></div><span class="gline"></span></div>
             <span class="chip" id="g-project" data-color="green" hidden><span class="truncate">Project</span></span>
             <div class="tab group @container relative h-9 w-[232px] min-w-9 flex-[0_1_232px] aria-selected:z-[1]" role="tab" id="t-board" data-icon data-group="green" aria-selected="false"><div class="tab-body"><span class="fav size-4 shrink-0 items-center justify-center"><svg class="icon size-4"><use href="#board"/></svg></span><span class="title min-w-0 flex-1 truncate leading-normal">Board</span><span class="close size-6 shrink-0 items-center justify-center text-muted"><svg class="size-3.5"><use href="#x"/></svg></span></div><span class="gline"></span></div>
-            <div class="tab group @container relative h-9 w-[232px] min-w-9 flex-[0_1_232px] aria-selected:z-[1]" role="tab" id="t-notes" data-icon data-group="green" aria-selected="false"><div class="tab-body"><span class="fav size-4 shrink-0 items-center justify-center"><svg class="icon size-4"><use href="#note"/></svg></span><span class="title min-w-0 flex-1 truncate leading-normal">Meeting notes</span><span class="close size-6 shrink-0 items-center justify-center text-muted"><svg class="size-3.5"><use href="#x"/></svg></span></div><span class="gline"></span></div>
+            <div class="tab group @container relative h-9 w-[232px] min-w-9 flex-[0_1_232px] aria-selected:z-[1]" role="tab" id="t-notes" data-icon data-group="green" aria-selected="false"><div class="tab-body"><span class="fav size-4 shrink-0 items-center justify-center"><svg class="icon size-4"><use href="#note"/></svg></span><span class="title min-w-0 flex-1 truncate leading-normal">Notes</span><span class="close size-6 shrink-0 items-center justify-center text-muted"><svg class="size-3.5"><use href="#x"/></svg></span></div><span class="gline"></span></div>
             <div class="tab group @container relative h-9 w-[232px] min-w-9 flex-[0_1_232px] aria-selected:z-[1]" role="tab" id="t-mail-a" data-icon aria-selected="false" hidden><div class="tab-body"><span class="fav size-4 shrink-0 items-center justify-center"><svg class="icon size-4"><use href="#mail"/></svg></span><span class="ctn-mark flex h-4 min-w-4 shrink-0 items-center justify-center rounded px-1 text-[10px] font-semibold leading-none" data-color="blue"><span class="ctn-name max-w-16 truncate @max-[150px]:hidden">Personal</span><span class="ctn-letter hidden @max-[150px]:inline">P</span></span><span class="title min-w-0 flex-1 truncate leading-normal">Mail</span></div></div>
             <div class="tab group @container relative h-9 w-[232px] min-w-9 flex-[0_1_232px] aria-selected:z-[1]" role="tab" id="t-mail-b" data-icon aria-selected="false" hidden><div class="tab-body"><span class="fav size-4 shrink-0 items-center justify-center"><svg class="icon size-4"><use href="#mail"/></svg></span><span class="ctn-mark flex h-4 min-w-4 shrink-0 items-center justify-center rounded px-1 text-[10px] font-semibold leading-none" data-color="orange"><span class="ctn-name max-w-16 truncate @max-[150px]:hidden">Work</span><span class="ctn-letter hidden @max-[150px]:inline">W</span></span><span class="title min-w-0 flex-1 truncate leading-normal">Mail</span></div></div>
             <div class="tab group @container relative h-9 w-[232px] min-w-9 flex-[0_1_232px] aria-selected:z-[1]" role="tab" id="t-shop" data-icon aria-selected="false" hidden><div class="tab-body"><span class="fav size-4 shrink-0 items-center justify-center"><svg class="icon size-4"><use href="#boot"/></svg></span><span class="title min-w-0 flex-1 truncate leading-normal">Winter boots</span><span class="close size-6 shrink-0 items-center justify-center text-muted"><svg class="size-3.5"><use href="#x"/></svg></span></div></div>
@@ -87,7 +92,7 @@
           </div>
           <span id="new-tab" class="nav ml-0.5 size-7 shrink-0"><svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg></span>
         </div>
-        <span id="side-title" class="hidden min-w-0 flex-1 self-center truncate px-2 leading-normal">Night trains</span>
+        <span id="side-title" class="hidden min-w-0 flex-1 self-center truncate px-2 leading-normal">Trains</span>
         <div class="caption flex h-full shrink-0">
           <span class="win"><svg viewBox="0 0 16 16"><path d="M3.5 8h9"/></svg></span>
           <span class="win"><svg viewBox="0 0 16 16"><path d="M3.5 3.5h9v9h-9z"/></svg></span>
@@ -273,7 +278,7 @@
 </main>
 
 <footer class="foot">
-  <p class="text-muted">Taser is written in Rust and free under the MIT licence. <a href="https://github.com/UtkukaanSCK/Taser-Browser/issues">Report a problem</a></p>
+  <p class="text-muted">Taser is made by <a href="https://utkukaansck.xyz/">Utku Kaan Saçak</a>, written in Rust and free under the MIT licence. <a href="https://github.com/UtkukaanSCK/Taser-Browser/issues">Report a problem</a></p>
 </footer>
 </body>
 </html>

@@ -1,8 +1,10 @@
 # Publishes the website (site/) to GitHub Pages, at
-# https://utkukaansck.github.io/Taser-Browser/. Started by hand only ("Run
-# workflow" on its page), because the page names features: publish it once the
-# release that has them is out (docs/development.md "Releasing").
-# The repository's Settings > Pages must have "GitHub Actions" as the source.
+# https://taser.utkukaansck.xyz/. Started by hand only ("Run workflow" on its
+# page), because the page names features: publish it once the release that has
+# them is out (docs/development.md "Releasing").
+# The repository's Settings > Pages must have "GitHub Actions" as the source and
+# that address as the custom domain, and the domain's DNS a CNAME record from
+# `taser` to `utkukaansck.github.io`.
 name: Website
 
 on:
