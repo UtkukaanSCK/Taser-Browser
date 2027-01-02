@@ -10,8 +10,8 @@
 const ui = {
   $: (id) => document.getElementById(id),
   send: (msg) => window.ipc.postMessage(msg),
-  /** The last state pushed by Rust: { active, tabs: [...], groups: [...] }
-      (`groups` only while there are some). */
+  /** The last state pushed by Rust: { active, tabs: [...], groups: [...],
+      space: name } (`groups` and `space` only while there are some). */
   state: { active: null, tabs: [] },
   /** True while the tabs are a column down the left (xb.side). */
   side: false,
@@ -57,6 +57,8 @@ const ui = {
   const menuBtn = $("menu-btn");
   const containerChip = $("container-chip");
   const containerName = $("container-name");
+  const spacesBtn = $("spaces-btn");
+  const spacesName = $("spaces-name");
   const blockedStatus = $("blocked-status");
   const notice = $("fs-notice");
   const noticeSite = $("fs-notice-site");
@@ -123,6 +125,15 @@ const ui = {
     containerChip.title = xbT("strip.container.tip", { name });
   }
 
+  /** The shown workspace's name on its button; none without workspaces. */
+  function showSpace(name) {
+    spacesBtn.hidden = typeof name !== "string";
+    if (spacesBtn.hidden || spacesName.textContent === name) return;
+    spacesName.textContent = name;
+    spacesBtn.title = xbT("strip.workspace", { name });
+    spacesBtn.setAttribute("aria-label", spacesBtn.title);
+  }
+
   function render(next, maximized, defaultZoom, containers) {
     const switched = next.active !== ui.state.active;
     // What is still owed to the field was typed over an address that has gone.
@@ -134,6 +145,7 @@ const ui = {
     // Shown in the tabs' row while they are in the column.
     sideTitle.textContent = t ? t.title || t.url || xbT("strip.new-tab") : "";
     showContainer(ui.containerOf(t));
+    showSpace(next.space);
     back.disabled = !(t && t.back);
     fwd.disabled = !(t && t.fwd);
     const loading = !!(t && t.loading);
@@ -266,6 +278,9 @@ const ui = {
       send(command + Math.max(0, Math.round(button.getBoundingClientRect().left)));
     });
   }
+  spacesBtn.addEventListener("click", () => {
+    send("space-menu:" + Math.max(0, Math.round(spacesBtn.getBoundingClientRect().left)));
+  });
   $("home").addEventListener("click", () => send("home"));
   menuBtn.addEventListener("click", () => send("menu-toggle"));
   customizeBtn.addEventListener("click", () => send("cz-toggle"));
@@ -504,11 +519,11 @@ const ui = {
       ui.focusGroup(id);
     },
     /** An overlay page opened from one of the strip's buttons closed with Esc: the
-     *  keyboard goes back to that button. `which` is one of eight names Rust
+     *  keyboard goes back to that button. `which` is one of nine names Rust
      *  sends; anything else does nothing. */
     focusButton(which) {
       if (which === "bar") return xbBar.focus();
-      const id = { menu: "menu-btn", extensions: "ext-btn", site: "site-info", "new-tab": "new-tab", back: "back", forward: "forward", customize: "customize-btn" }[which];
+      const id = { menu: "menu-btn", extensions: "ext-btn", site: "site-info", "new-tab": "new-tab", back: "back", forward: "forward", customize: "customize-btn", workspaces: "spaces-btn" }[which];
       const el = id ? document.getElementById(id) : null;
       if (el && !el.hidden) el.focus();
     },

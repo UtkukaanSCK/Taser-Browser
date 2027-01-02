@@ -20,6 +20,7 @@ use crate::site_info::SiteCmd;
 use crate::strip::{StripCmd, TabKey};
 use crate::tab_groups::GroupCmd;
 use crate::tabs::TabId;
+use crate::workspaces::SpaceCmd;
 
 /// Longest address bar input accepted over IPC.
 pub const MAX_NAV_INPUT: usize = 8 * 1024;
@@ -49,6 +50,8 @@ pub enum UiCommand {
     /// Reorder and mute (see `strip`).
     Strip(StripCmd),
     Group(GroupCmd),
+    /// Workspaces (see `workspaces`).
+    Space(SpaceCmd),
     /// The tab column's width and its collapse button (see `app`).
     Side(SideCmd),
     /// Zoom reset (see `page_tools`).
@@ -124,6 +127,7 @@ impl UiCommand {
             (n, a) if OverlayCmd::NAMES.contains(&n) => Self::Overlay(OverlayCmd::parse(n, a)?),
             (n, a) if CustomizeCmd::NAMES.contains(&n) => Self::Customize(CustomizeCmd::parse(n, a)?),
             (n, a) if GroupCmd::NAMES.contains(&n) => Self::Group(GroupCmd::parse(n, a)?),
+            (n, a) if SpaceCmd::NAMES.contains(&n) => Self::Space(SpaceCmd::parse(n, a)?),
             (n, a) if BookmarkCmd::NAMES.contains(&n) => Self::Bookmark(BookmarkCmd::parse(n, a)?),
             (n, a) if MenuCmd::NAMES.contains(&n) => Self::Menu(MenuCmd::parse(n, a)?),
             ("launch-open" | "launch-cancel" | "launch-press", None) => Self::Launch(LaunchCmd::parse(name)?),
@@ -222,6 +226,10 @@ pub enum Shortcut {
     SplitView,
     /// The keyboard to the other half of the pair. No keys of its own.
     OtherPane,
+    /// The next or the previous workspace, around the ends (see
+    /// `workspaces`). No keys of their own.
+    NextSpace,
+    PrevSpace,
     /// Zoom, F11 and Esc out of fullscreen (see `page_tools`).
     Page(PageKey),
     /// Ctrl+H: the history list (see `overlay`).

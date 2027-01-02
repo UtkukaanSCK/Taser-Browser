@@ -24,6 +24,8 @@
   const tabMute = document.getElementById("t-mute");
   const tabWindow = document.getElementById("t-window");
   const tabWindowAdd = document.getElementById("t-window-add");
+  const tabSpaceNew = document.getElementById("t-space-new");
+  const tabSpaceAdd = document.getElementById("t-space-add");
   const tabReload = document.getElementById("t-reload");
   const tabDuplicate = document.getElementById("t-duplicate");
   const tabSplit = document.getElementById("t-split");
@@ -131,12 +133,13 @@
   });
 
   // The tab menu: `view` is { id, pinned, muted, mutable, reloadable,
-  // duplicable, movable, windows: [{ id, name }], others, right, groups } from
+  // duplicable, movable, windows: [{ id, name }], others, right, groups, spaces } from
   // Rust (strip.rs). Its items name the tab Rust drew it for; Rust checks the
-  // ids again. `groups` is { new, leave, add: [{ id, name, color }] }.
+  // ids again. `groups` is { new, leave, add: [{ id, name, color }] }, `spaces`
+  // { new, to: [{ id, name }] }.
   let tabId = null;
 
-  /** A row for one of what there is now (a group, another window): a click
+  /** A row for one of what there is now (a group, a window, a workspace): a click
       sends `command:<tab>:<id>`. */
   function rowItem(label, command, id) {
     const b = document.createElement("button");
@@ -163,6 +166,7 @@
   // Each names its key in the call itself: i18n.rs checks the places there.
   const addTo = (name) => xbT("menu.tab-add-to", { name });
   const moveTo = (name) => xbT("menu.tab-move-to", { name });
+  const sendTo = (name) => xbT("menu.tab-to-workspace", { name });
 
   function tab(view) {
     if (!view || !Number.isSafeInteger(view.id) || view.id < 0) return;
@@ -183,6 +187,9 @@
     tabGroupRemove.hidden = groups.leave !== true;
     tabGroupAdd.replaceChildren(...rows(groups.add, addTo, "group-add"));
     tabWindowAdd.replaceChildren(...rows(view.windows, moveTo, "tab-to-window"));
+    const spaces = view.spaces || {};
+    tabSpaceNew.hidden = spaces.new !== true;
+    tabSpaceAdd.replaceChildren(...rows(spaces.to, sendTo, "space-move"));
     tabMenu.hidden = false;
     tabPin.focus();
   }
@@ -198,6 +205,9 @@
   });
   tabWindow.addEventListener("click", () => {
     if (tabId !== null) send("tab-window:" + tabId);
+  });
+  tabSpaceNew.addEventListener("click", () => {
+    if (tabId !== null) send("space-move-new:" + tabId);
   });
   tabClose.addEventListener("click", () => {
     if (tabId !== null) send("tab-close:" + tabId);
