@@ -41,8 +41,8 @@ mod imp {
         unsafe {
             wv.add_WebResourceRequested(
                 &WebResourceRequestedEventHandler::create(Box::new(|_, args| {
-                    // (The filter is there only while GPC is on; this is
-                    // for a request already under way as it went off.)
+                    // (Asked here: GPC's filter goes as it is turned off,
+                    // but the identity's, `native::identity`, stays.)
                     if crate::privacy::gpc()
                         && let Some(args) = args
                     {
@@ -57,7 +57,9 @@ mod imp {
         Ok(())
     }
 
-    fn filter(wv: &ICoreWebView2, add: bool) -> windows::core::Result<()> {
+    /// Adds or removes a filter that brings the webview's `WebResourceRequested`
+    /// handlers every request.
+    pub(in crate::native) fn filter_every_request(wv: &ICoreWebView2, add: bool) -> windows::core::Result<()> {
         let all = HSTRING::from("*");
         // SAFETY: UI thread, owned interfaces (module docs); `all` outlives
         // the calls.
@@ -93,7 +95,7 @@ mod imp {
         if was == on {
             return Ok(());
         }
-        if let Err(e) = filter(&wv, on) {
+        if let Err(e) = filter_every_request(&wv, on) {
             TABS.with(|t| t.borrow_mut().entry(tab).or_default().on = was);
             return Err(e);
         }

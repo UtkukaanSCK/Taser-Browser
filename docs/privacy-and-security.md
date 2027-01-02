@@ -241,6 +241,64 @@ and the browser engine reads it only from an internal file that is not meant
 to be edited. Windows has a setting of its own (DNS over HTTPS, in the network
 adapter's DNS settings), which serves every program.
 
+## What sites see
+
+Web pages are told the browser is Chromium and Taser, not Microsoft Edge.
+The `User-Agent` string is WebView2's own without its `Edg/…` token, and
+the `Sec-CH-UA` request headers and `navigator.userAgentData` name
+"Chromium", "Taser" and the made-up brand Chromium adds to the list.
+Versions, platform and processor are the engine's own answers: nothing about
+the computer is made up. This covers tabs (normal, private and in containers), the windows pages open
+and extensions' toolbar popups.
+
+Taser asks the engine what it is once a run, in a hidden page of its own
+that reaches no network, and tries the override on that page before any tab
+gets it. If the answer has a shape Taser does not know, or the engine
+refuses the override, the engine's identity is left as it was, the
+`User-Agent` string included, and `taser.log` says so: tabs then say
+Microsoft Edge everywhere. (Should the engine accept it there and refuse it
+for one tab, that tab's `User-Agent` is put back, and its first page may
+have left without the `Edg/…` token but with Edge's `Sec-CH-UA`.)
+
+A window a page opens asks for its page, and a frame of another site for
+what its HTML names, before the override has reached it. Taser therefore
+also looks at each request on its way out, takes an `Edg/…` token out of its
+`User-Agent` and replaces `Sec-CH-UA`, `Sec-CH-UA-Full-Version` and
+`Sec-CH-UA-Full-Version-List` where the brands still name Edge. This is the
+same hook Global Privacy Control uses, so with it on (the default) the
+requests pass through Taser already; with it off they now do too.
+
+Naming Taser tells a site which browser you use. Few people use it, so the
+name narrows down who you are more than Edge's did. It is not a disguise
+either way: a site that looks for differences between browsers can find
+them.
+
+Known limits, where a site still sees Microsoft Edge (measured on loopback
+with WebView2 159.0.4402.78 unless said otherwise):
+
+- Scripts in shared workers and service workers: `navigator.userAgent` and
+  `navigator.userAgentData` in them name Edge, though their requests carry
+  the `User-Agent` without the `Edg/…` token and no `Sec-CH-UA`. Attaching to
+  them left pages loading forever. Extensions' background workers are
+  service workers (not measured).
+- The request for the script of a worker that another worker starts
+  carries the `Edg/…` token in its `User-Agent`.
+- A script that reads `navigator.userAgentData` as a frame of another site
+  or a worker starts may still see Edge: the override reaches them without
+  holding them back, since holding them back left pages loading forever. For
+  a frame's first inline script it depends on timing: one measurement saw it
+  in 87 of 553 loads (about one in six), a later one in none of 150. 200 ms
+  later every frame read Taser (420 loads).
+- A frame inside a frame of another site: the script and image its HTML
+  names are asked for with Edge's `Sec-CH-UA`. Taser is not told of these
+  requests, so it cannot replace the headers. What the frame loads or reads
+  a moment later says Taser.
+- A window a page opens is given the override as it starts to load, so its
+  first script could still see Edge. The self-test, which looks for it, has not
+  seen it happen.
+- If the engine has not answered 3 seconds after Taser started, the tabs
+  made until it does keep Edge's name until they are closed.
+
 ## Saved passwords
 
 "Offer to save passwords", under "Forms and passwords" in the settings, is off
