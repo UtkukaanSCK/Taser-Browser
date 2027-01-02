@@ -14,9 +14,7 @@ ReleaseDate: 2026-12-26
 Dependencies:
   PackageDependencies:
   - PackageIdentifier: Microsoft.EdgeWebView2Runtime
-AppsAndFeaturesEntries:
-- DisplayName: Taser
-  Publisher: Taser
+ProductCode: Taser
 Installers:
 - Architecture: x64
   InstallerUrl: https://github.com/UtkukaanSCK/Taser-Browser/releases/download/v0.6.0/taser-setup.exe
