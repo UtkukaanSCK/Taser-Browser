@@ -78,6 +78,10 @@ version's section into its GitHub release.
 
 ### Changed
 
+- A tab that has slept for an hour gives its memory back: its page is closed
+  and loaded again, scrolled to where it was, when you go back to the tab. Only
+  a page you have not clicked or typed in, with nothing to go back to, is
+  closed; pinned and muted tabs, containers and private windows are left alone.
 - Sites now see Taser as Chromium and Taser, no longer as Microsoft Edge: the
   user agent has no "Edg" token and the client hints name "Taser". Scripts in
   shared and service workers still see Edge, and so can one that runs just as

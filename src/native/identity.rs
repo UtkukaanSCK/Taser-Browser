@@ -19,10 +19,12 @@
 //! of, as of what a frame inside a frame of another site loads before the
 //! override reaches it (docs/privacy-and-security.md).
 //!
-//! The engine is asked what it is once a run, by a hidden page of Taser's own
-//! in the UI's profile, and the override is tried on that page first: an
-//! engine that refuses it keeps its own identity on every content view. The
-//! page has no IPC handler, is served by us and reaches no network.
+//! The engine is asked what it is by a hidden page of Taser's own in the UI's
+//! profile, and the override is tried on that page first: an engine that
+//! refuses it keeps its own identity on every content view. The page has no
+//! IPC handler, is served by us and reaches no network. The first tab has to
+//! wait for the answer, so it is kept (`identity::Kept`) and the engine only
+//! asked again once it or Windows is another (`engine_name`).
 //!
 //! Self-test checks: `identity-headers-name-taser-not-edge`,
 //! `identity-seen-by-pages`, `identity-seen-by-a-cross-site-frame`,
@@ -31,11 +33,12 @@
 //! `identity-headers-of-a-window-a-page-opens`,
 //! `identity-seen-by-a-window-a-page-opens`,
 //! `identity-seen-by-a-frame-in-that-window`,
-//! `identity-seen-in-a-private-tab`.
+//! `identity-seen-in-a-private-tab`, `identity-kept-for-the-next-start`.
 
-use crate::identity::{BRANDS_HEADER, Identity, PROBE_JS, attached_session, has_edge_token, names_edge};
+use crate::identity::{BRANDS_HEADER, Identity, Kept, PROBE_JS, attached_session, has_edge_token, names_edge};
 use crate::native::DevTools;
 use crate::native::devtools::value;
+use crate::store::Store;
 use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 use std::sync::Once;
@@ -48,6 +51,7 @@ use webview2_com::{
     CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler,
     NavigationCompletedEventHandler, NavigationStartingEventHandler, WebResourceRequestedEventHandler, take_pwstr,
 };
+use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows::core::{BOOL, HSTRING, Interface, PWSTR, w};
 use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
 
@@ -69,11 +73,12 @@ const AUTO_ATTACH: &str = r#"{"autoAttach":true,"waitForDebuggerOnStart":false,"
 /// the target's address, which the page chooses.
 const EVENT_MAX: usize = 4 * 1024 * 1024;
 
-/// The engine's answer, once it has given it (`None` if unusable).
-type Answer = Rc<OnceCell<Option<Rc<Identity>>>>;
+/// The engine's answer, once it has given it (`None` if unusable): the
+/// identity made of it, and the answer itself to keep.
+type Answer = Rc<OnceCell<Option<(Rc<Identity>, serde_json::Value)>>>;
 
 enum State {
-    Asking { _probe: WebView, answer: Answer, deadline: Instant },
+    Asking { _probe: WebView, answer: Answer, deadline: Instant, engine: Option<String> },
     Known(Rc<Identity>),
     Unknown,
 }
@@ -83,10 +88,15 @@ enum State {
 pub struct BrowserIdentity(State);
 
 impl BrowserIdentity {
-    /// Asks the engine, without waiting for it.
+    /// The answer kept from an earlier start, else asks the engine, without
+    /// waiting for it.
     pub fn ask(window: &Window, context: &mut WebContext, environment: &ICoreWebView2Environment) -> Self {
+        let engine = engine_name(environment);
+        if let Some(identity) = engine.as_deref().and_then(|engine| kept_file()?.load().value.identity(engine)) {
+            return Self(State::Known(Rc::new(identity)));
+        }
         match probe(window, context, environment) {
-            Ok((_probe, answer)) => Self(State::Asking { _probe, answer, deadline: Instant::now() + WAIT }),
+            Ok((_probe, answer)) => Self(State::Asking { _probe, answer, deadline: Instant::now() + WAIT, engine }),
             Err(e) => {
                 log!("cannot ask the engine what it is, pages see Microsoft Edge: {e}");
                 Self(State::Unknown)
@@ -108,7 +118,7 @@ impl BrowserIdentity {
     }
 
     fn known(&mut self) -> Option<Rc<Identity>> {
-        if let State::Asking { answer, deadline, .. } = &self.0 {
+        if let State::Asking { answer, deadline, engine, .. } = &self.0 {
             let left = deadline.saturating_duration_since(Instant::now());
             if !crate::native::pump_until(left, &|| answer.get().is_some()) {
                 // A later view takes the answer, should one still come.
@@ -117,7 +127,14 @@ impl BrowserIdentity {
             }
             // The probe's webview goes with the state.
             self.0 = match answer.get().cloned().flatten() {
-                Some(identity) => State::Known(identity),
+                Some((identity, reply)) => {
+                    if let (Some(engine), Some(mut file)) = (engine, kept_file()) {
+                        // Read first, as a file of a newer version is not written over.
+                        file.load();
+                        file.save(&Kept::new(engine, reply));
+                    }
+                    State::Known(identity)
+                }
                 None => State::Unknown,
             };
         }
@@ -126,6 +143,51 @@ impl BrowserIdentity {
             State::Asking { .. } | State::Unknown => None,
         }
     }
+
+    /// Whether the next start finds the identity in use on the disk.
+    #[cfg(feature = "selftest")]
+    pub fn is_kept(&self, environment: &ICoreWebView2Environment) -> bool {
+        let kept = engine_name(environment).and_then(|engine| kept_file()?.load().value.identity(&engine));
+        matches!((&self.0, kept), (State::Known(used), Some(kept)) if **used == kept)
+    }
+}
+
+fn kept_file() -> Option<Store<Kept>> {
+    crate::store::data_dir().map(|dir| Store::new(&dir))
+}
+
+/// What the engine's answer depends on: the runtime's version, Windows'
+/// build number (`platformVersion` follows it) and the processor Taser was
+/// built for. `None` if one cannot be told: then nothing is kept.
+fn engine_name(environment: &ICoreWebView2Environment) -> Option<String> {
+    let mut version = PWSTR::null();
+    // SAFETY: UI thread, an owned interface; `version` is the out parameter
+    // (module docs of `native`).
+    unsafe { environment.BrowserVersionString(&mut version) }.ok()?;
+    let version = take_pwstr(version);
+    let build = windows_build()?;
+    (!version.is_empty()).then(|| format!("{version} {build} {}", std::env::consts::ARCH))
+}
+
+fn windows_build() -> Option<String> {
+    let mut buf = [0u16; 16];
+    let mut bytes = size_of_val(&buf) as u32;
+    // SAFETY: both names are literals ending in NUL; `bytes` is the size of
+    // `buf`, which the call writes no further than.
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"),
+            w!("CurrentBuildNumber"),
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr().cast()),
+            Some(&mut bytes),
+        )
+    };
+    read.ok().ok()?;
+    let build = String::from_utf16_lossy(buf.split(|&c| c == 0).next()?);
+    (!build.is_empty()).then_some(build)
 }
 
 /// The hidden webview that asks.
@@ -175,13 +237,13 @@ fn ask_page(webview: ICoreWebView2, found: Answer) {
     let tools = DevTools::of(webview.clone());
     DevTools::of(webview).call("Runtime.evaluate", &params.to_string(), move |reply| {
         let identity = match reply.as_deref().and_then(value) {
-            Some(reply) => Identity::from_engine(reply).map_err(|why| why.to_string()),
+            Some(reply) => Identity::from_engine(reply.clone()).map(|i| (i, reply)).map_err(|why| why.to_string()),
             None => Err("it gave no answer".to_owned()),
         };
         // A second load of the page would answer the same: `found` keeps the
         // first.
         match identity {
-            Ok(identity) => try_override(&tools, Rc::new(identity), found),
+            Ok((identity, reply)) => try_override(&tools, Rc::new(identity), reply, found),
             Err(why) => {
                 log!("the engine's identity is left as it is: {why}");
                 let _ = found.set(None);
@@ -193,13 +255,13 @@ fn ask_page(webview: ICoreWebView2, found: Answer) {
 /// Tries the override on the probe's own page, before any content view is
 /// touched. Refused, the identity is not used at all, so the user agent
 /// string, the headers and the page's scripts keep agreeing on Edge.
-fn try_override(tools: &DevTools, identity: Rc<Identity>, found: Answer) {
+fn try_override(tools: &DevTools, identity: Rc<Identity>, answer: serde_json::Value, found: Answer) {
     let tried = identity.clone();
     tools.call(OVERRIDE, tried.params(), move |reply| {
         if reply.is_none() {
             log!("Emulation.setUserAgentOverride is refused, pages see Microsoft Edge");
         }
-        let _ = found.set(reply.map(|_| identity));
+        let _ = found.set(reply.map(|_| (identity, answer)));
     });
 }
 
