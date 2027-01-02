@@ -78,6 +78,16 @@
   "edit-menu.paste-and-go": "Yapıştır ve git",
   "edit-menu.select-all": "Tümünü seç",
 
+  "page-menu.link-tab": "Bağlantıyı yeni sekmede aç",
+  "page-menu.link-split": "Bağlantıyı bölünmüş görünümde aç",
+  "page-menu.link-window": "Bağlantıyı yeni pencerede aç",
+  "page-menu.link-private": "Bağlantıyı yeni gizli pencerede aç",
+  "page-menu.image-tab": "Resmi yeni sekmede aç",
+  "page-menu.search-duckduckgo": "DuckDuckGo'da ara: “{text}”",
+  "page-menu.search-google": "Google'da ara: “{text}”",
+  "page-menu.search-bing": "Bing'de ara: “{text}”",
+  "page-menu.search-custom": "{name} ile ara: “{text}”",
+
   "strip.tabs": "Sekmeler",
   "strip.tabs-prev": "Önceki sekmeler",
   "strip.tabs-next": "Sonraki sekmeler",
