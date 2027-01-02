@@ -29151,9 +29151,10 @@ fn workspaces_step(app: &mut App, n: u32) {
             app.handle(UserEvent::Shortcut(here(app), Shortcut::PrevSpace));
         }
         1259 => {
+            let strip = app.win().tabs.space_shown().map(|s| s.id).map(|id| app.win().tabs.space_tabs(id));
             check(
                 "workspaces-the-shortcut-brings-the-others-tabs-back",
-                tab_order(app) == [a, b] && only_active_visible(app),
+                strip.is_some_and(|strip| strip == [a, b]) && only_active_visible(app),
                 app.win().tabs.to_json(),
             );
             page_eval(app, "workspaces-a-page-is-not-loaded-again", "String(window.__space)", |r| {

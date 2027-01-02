@@ -149,7 +149,7 @@ pub fn on_command(app: &mut App, cmd: SpaceCmd) {
             }
         }
         SpaceCmd::New => {
-            if close_panel(app) {
+            if app.win().overlay.mode == Mode::Workspaces {
                 add(app);
             }
         }
@@ -213,7 +213,13 @@ fn new_space(app: &mut App) -> Option<SpaceId> {
 
 /// A new workspace with one new tab, shown, and the panel up for its name.
 fn add(app: &mut App) {
-    let Some(id) = new_space(app) else { return app.focus_after_switch() };
+    let Some(id) = new_space(app) else {
+        overlay::close(app);
+        return app.focus_after_switch();
+    };
+    // The panel comes back at once: hidden in between, it would blur, and that
+    // blur would close it under the name being typed.
+    overlay::hand_over(app);
     // Its tab's page must not take the keyboard as it is made: that would
     // close the panel.
     app.views_unfocused = true;
