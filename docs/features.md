@@ -559,6 +559,7 @@ payment libraries do to avoid a pop-up blocker. Until then it is a blank tab wit
 an empty address bar, not a new tab page, and the page that opened it can write
 into it. The address it is sent to is checked as a link clicked in any tab is:
 HTTPS-only and tracking parameters apply when it loads, and `file:` is refused.
+It stays linked to its page also when one of those changes the address.
 An empty window that cannot be linked to its page opens no tab.
 
 **Private window.** Ctrl+Shift+N (or "New private window" in the menu) opens a
