@@ -78,6 +78,16 @@
   "edit-menu.paste-and-go": "Paste and go",
   "edit-menu.select-all": "Select all",
 
+  "page-menu.link-tab": "Open link in new tab",
+  "page-menu.link-split": "Open link in split view",
+  "page-menu.link-window": "Open link in new window",
+  "page-menu.link-private": "Open link in new private window",
+  "page-menu.image-tab": "Open image in new tab",
+  "page-menu.search-duckduckgo": "Search DuckDuckGo for “{text}”",
+  "page-menu.search-google": "Search Google for “{text}”",
+  "page-menu.search-bing": "Search Bing for “{text}”",
+  "page-menu.search-custom": "Search {name} for “{text}”",
+
   "strip.tabs": "Tabs",
   "strip.tabs-prev": "Previous tabs",
   "strip.tabs-next": "Next tabs",
