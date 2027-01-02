@@ -146,7 +146,7 @@
 
     // First screen: a large window under the headline.
     const head = steps[0].firstElementChild.getBoundingClientRect();
-    const full = Math.min(root.clientWidth - 40, 1312) / w;
+    const full = head.width / w;
     const under = head.height + steps[0].getBoundingClientRect().top + scrollY + parseFloat(getComputedStyle(steps[0]).paddingTop) + 40;
     const t = smooth(clamp(scrollY / (innerHeight * 0.85)));
     if (t < 1) {

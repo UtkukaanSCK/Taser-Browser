@@ -1,7 +1,8 @@
 """Builds the Taser website into site/dist (not committed).
 
-The page wears the app's own compiled stylesheet, ui/dist/app.css, so its
-colours, type and controls are the app's. Pure Python, no packages:
+The window on the page wears the app's own compiled stylesheet,
+ui/dist/app.css; site.css gives it and the page around it the colours and type
+of https://utkukaansck.xyz. Pure Python, no packages:
 
     python site/build.py
 """
@@ -53,10 +54,12 @@ def main():
     os.makedirs(DIST, exist_ok=True)
     for name in ("site.css", "site.js"):
         shutil.copyfile(os.path.join(HERE, name), os.path.join(DIST, name))
+    shutil.copytree(os.path.join(HERE, "fonts"), os.path.join(DIST, "fonts"))
     with open(os.path.join(DIST, "index.html"), "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     shutil.copyfile(os.path.join(ROOT, "ui", "dist", "app.css"), os.path.join(DIST, "app.css"))
     shutil.copyfile(ICO, os.path.join(DIST, "taser.ico"))
+    shutil.copyfile(os.path.join(ROOT, "docs", "media", "social.png"), os.path.join(DIST, "social.png"))
     with open(os.path.join(DIST, "icon.png"), "wb") as f:
         f.write(icon_png())
 
