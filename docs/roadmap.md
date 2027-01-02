@@ -30,7 +30,7 @@ This page lists plans, not features: what Taser does today is in
 
 ## Stage 3: everyday comfort
 
-- [ ] A reading list, kept on this computer.
+- [x] A reading list, kept on this computer.
 - [ ] Open a site as an app, in a window of its own with its own icon.
 - [ ] A command search: type what you want to do, not only where to go.
 - [ ] Read aloud in the reader view, with the voices Windows has.

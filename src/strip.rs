@@ -510,6 +510,8 @@ struct MenuView {
     reloadable: bool,
     /// "Duplicate": web tabs (a window has one settings tab).
     duplicable: bool,
+    /// "Add to reading list" (`reading_list::can_add`).
+    readable: bool,
     /// "Move to new window": not for a window's only tab, nor at
     /// `MAX_WINDOWS` windows.
     movable: bool,
@@ -537,6 +539,7 @@ impl MenuView {
             self.mutable,
             self.reloadable,
             self.duplicable,
+            self.readable,
             self.join,
             self.movable,
             !self.pinned,
@@ -603,7 +606,7 @@ fn can_join(tabs: &Tabs, id: TabId) -> bool {
 }
 
 /// Opens tab `id`'s context menu: pin or unpin, mute or unmute, reload,
-/// duplicate, the tab group items (none for a pinned tab), move to a new
+/// duplicate, add to the reading list, the tab group items (none for a pinned tab), move to a new
 /// window, close (not for a pinned tab, which is unpinned first), and close the
 /// other tabs or those to the right. Asked again while up, it is drawn again,
 /// so a right click and the key that follows it cannot toggle it shut.
@@ -618,6 +621,7 @@ fn open_menu(app: &mut App, id: TabId, at: MenuAt) {
         mutable: app.page_view(id).is_some(),
         reloadable: reloadable(app, id),
         duplicable,
+        readable: crate::reading_list::can_add(tab),
         // (A private tab is not moved out: the new window would be a normal
         // one, and a page does not change profile, #29.)
         movable: tabs.total() > 1 && app.can_open_window() && !app.win().private,

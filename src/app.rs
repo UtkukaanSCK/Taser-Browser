@@ -151,8 +151,8 @@ pub enum UserEvent {
     /// The check for a newer Taser has answered (see `update`).
     Update(crate::update::Event),
     /// An entry of Taser's was chosen in the menu of this tab's page
-    /// (`page_menu`): what it does, and with which address.
-    PageMenu(TabId, crate::page_menu::Action, String),
+    /// (`page_menu`).
+    PageMenu(TabId, crate::page_menu::Entry),
     #[cfg(feature = "selftest")]
     Test(u32),
 }
@@ -198,7 +198,7 @@ fn route(event: &UserEvent) -> Route {
         | UserEvent::ViewFocused(tab)
         | UserEvent::ViewPressed(tab)
         | UserEvent::Policy(tab, _)
-        | UserEvent::PageMenu(tab, _, _)
+        | UserEvent::PageMenu(tab, _)
         | UserEvent::OpenTab { opener: tab, .. } => Route::Tab(*tab),
         UserEvent::Extension(_) | UserEvent::Store(_) | UserEvent::StoreInstalled { .. } => Route::Store,
         UserEvent::OpenFromOtherInstance(_)
@@ -369,6 +369,8 @@ pub struct App {
     pub history: crate::history::History,
     /// bookmarks.json (see `bookmarks`).
     pub bookmarks: crate::bookmarks::Bookmarks,
+    /// reading-list.json (see `reading_list`).
+    pub reading: crate::reading_list::ReadingList,
     /// site-icons.json: the icons of the new tab page's tiles (see `siteicons`).
     pub icons: crate::siteicons::SiteIcons,
     /// settings.json (see `settings`).
@@ -538,6 +540,7 @@ impl App {
             persist: Default::default(),
             history: Default::default(),
             bookmarks: Default::default(),
+            reading: Default::default(),
             icons: Default::default(),
             settings,
             downloads: Default::default(),
@@ -2015,7 +2018,7 @@ impl App {
                 crate::ext_ui::on_changed(self);
             }
             UserEvent::Policy(tab, ev) => crate::policy::on_event(self, tab, ev),
-            UserEvent::PageMenu(tab, action, url) => crate::page_menu::on_choice(self, tab, action, url),
+            UserEvent::PageMenu(tab, entry) => crate::page_menu::on_choice(self, tab, entry),
             UserEvent::ExtTimeout(op) => crate::ext_ui::on_command(self, crate::ext_ui::ExtCmd::Timeout(op)),
             UserEvent::OpenFromOtherInstance(url) => {
                 let blank = url.is_none();
@@ -2173,6 +2176,7 @@ impl App {
             UiCommand::Page(cmd) => page_tools::on_command(self, cmd),
             UiCommand::Overlay(cmd) => crate::overlay::on_command(self, cmd),
             UiCommand::Bookmark(cmd) => crate::bookmarks::on_command(self, cmd),
+            UiCommand::Reading(cmd) => crate::reading_list::on_command(self, cmd),
             UiCommand::Menu(cmd) => crate::menu::on_command(self, cmd),
             UiCommand::Launch(cmd) => crate::policy::on_command(self, cmd),
             UiCommand::CloseAsk(cmd) => crate::close_ask::on_command(self, cmd),

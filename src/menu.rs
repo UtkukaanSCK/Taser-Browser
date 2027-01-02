@@ -20,7 +20,7 @@ use wry::{Rect, WebView};
 
 /// Size of the list (logical px); must match overlay.html.
 const MENU_W: f64 = 264.0;
-const MENU_H: f64 = 676.0;
+const MENU_H: f64 = 708.0;
 /// The container list: its rows, the note under them and the rest (paddings,
 /// border, divider); must match overlay.html.
 const ROW_H: f64 = 32.0;
@@ -69,6 +69,8 @@ pub enum Item {
     FullPageScreenshot,
     History,
     Bookmarks,
+    /// The reading list (`reading_list`).
+    ReadingList,
     Downloads,
     /// The "Customize" panel beside a new tab page, which is opened for it
     /// when the active tab is none (`customize`).
@@ -80,7 +82,7 @@ pub enum Item {
 }
 
 impl Item {
-    const ALL: [(&'static str, Item); 26] = [
+    const ALL: [(&'static str, Item); 27] = [
         ("update", Item::Update),
         ("new-tab", Item::NewTab),
         ("containers", Item::Containers),
@@ -102,6 +104,7 @@ impl Item {
         ("full-page-screenshot", Item::FullPageScreenshot),
         ("history", Item::History),
         ("bookmarks", Item::Bookmarks),
+        ("reading-list", Item::ReadingList),
         ("downloads", Item::Downloads),
         ("customize", Item::Customize),
         ("settings", Item::Settings),
@@ -304,6 +307,7 @@ fn hands_over(item: Item, update_offered: bool, popups: bool) -> bool {
         | Item::Workspaces
         | Item::History
         | Item::Bookmarks
+        | Item::ReadingList
         | Item::Extensions
         | Item::Downloads
         | Item::Exit => true,
@@ -407,6 +411,7 @@ pub fn pick(app: &mut App, item: Item) {
         }
         Item::History => overlay::toggle_history(app),
         Item::Bookmarks => crate::bookmarks::open_list(app),
+        Item::ReadingList => crate::reading_list::open(app),
         Item::Downloads => crate::downloads::open(app),
         Item::Customize => crate::customize::open_from_menu(app),
         Item::Settings => crate::settings::open(app, None),
@@ -453,7 +458,7 @@ mod tests {
         assert!(hands_over(Item::ExtensionPopups, false, true));
         assert!(!hands_over(Item::ExtensionPopups, false, false), "no list follows: the overlay must be hidden");
         // The other pages in the overlay's webview do not depend on the offer.
-        for item in [Item::History, Item::Bookmarks, Item::Extensions, Item::Downloads, Item::Exit] {
+        for item in [Item::History, Item::Bookmarks, Item::ReadingList, Item::Extensions, Item::Downloads, Item::Exit] {
             assert!(hands_over(item, false, false) && hands_over(item, true, false), "{item:?}");
         }
         for item in [
@@ -529,11 +534,11 @@ mod tests {
 
     #[test]
     fn menu_sits_at_the_top_right_inside_the_window() {
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), 0, TopRows::NORMAL)), (928.0, 78.0, 264.0, 676.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 900.0), 0, TopRows::NORMAL)), (928.0, 78.0, 264.0, 708.0));
         // The update row makes it a row taller.
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), 1, TopRows::NORMAL)), (928.0, 78.0, 264.0, 708.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 900.0), 1, TopRows::NORMAL)), (928.0, 78.0, 264.0, 740.0));
         // So does each toolbar button that is turned off and has a row here.
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 900.0), 3, TopRows::NORMAL)), (928.0, 78.0, 264.0, 772.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 900.0), 3, TopRows::NORMAL)), (928.0, 78.0, 264.0, 804.0));
         // A short window shortens it (it scrolls); a narrow one narrows it.
         assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), 0, TopRows::NORMAL)), (208.0, 78.0, 264.0, 154.0));
         assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), 3, TopRows::NORMAL)), (208.0, 78.0, 264.0, 154.0));

@@ -201,6 +201,8 @@ pub enum Mode {
     History,
     /// The bookmark editor or list (see `bookmarks`).
     Bookmarks,
+    /// The reading list (see `reading_list`).
+    Reading,
     /// The main menu (see `menu`).
     Menu,
     /// The question before another application is started (see `policy`).
@@ -238,6 +240,7 @@ impl Mode {
             | Mode::Suggest
             | Mode::History
             | Mode::Bookmarks
+            | Mode::Reading
             | Mode::Menu
             | Mode::Extensions
             | Mode::ExtActions
@@ -261,6 +264,7 @@ impl Mode {
             | Mode::Suggest
             | Mode::History
             | Mode::Bookmarks
+            | Mode::Reading
             | Mode::Menu
             | Mode::Launch
             | Mode::CloseAsk
@@ -284,6 +288,7 @@ impl Mode {
             self,
             Mode::History
                 | Mode::Bookmarks
+                | Mode::Reading
                 | Mode::Menu
                 | Mode::Launch
                 | Mode::CloseAsk
@@ -1519,6 +1524,7 @@ pub fn refresh(app: &mut App) {
         Mode::Suggest
         | Mode::Hidden
         | Mode::Bookmarks
+        | Mode::Reading
         | Mode::Menu
         | Mode::Launch
         | Mode::CloseAsk

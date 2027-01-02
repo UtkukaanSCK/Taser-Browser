@@ -37,6 +37,7 @@ const OVERLAY_JS: &str = include_str!("../ui/js/overlay.js");
 const BOOKMARKS_JS: &str = include_str!("../ui/js/bookmarks.js");
 const BAR_JS: &str = include_str!("../ui/js/bar.js");
 const MENU_JS: &str = include_str!("../ui/js/menu.js");
+const READING_JS: &str = include_str!("../ui/js/reading.js");
 const SPACES_JS: &str = include_str!("../ui/js/spaces.js");
 const SETTINGS_JS: &str = include_str!("../ui/js/settings.js");
 const WALLPAPERS_JS: &str = include_str!("../ui/js/wallpapers.js");
@@ -158,6 +159,7 @@ fn asset(path: &str) -> Option<(Cow<'static, str>, &'static str)> {
         "/js/bookmarks.js" => (BOOKMARKS_JS.into(), JS),
         "/js/bar.js" => (BAR_JS.into(), JS),
         "/js/menu.js" => (MENU_JS.into(), JS),
+        "/js/reading.js" => (READING_JS.into(), JS),
         "/js/spaces.js" => (SPACES_JS.into(), JS),
         "/js/settings.js" => (SETTINGS_JS.into(), JS),
         "/js/wallpapers.js" => (WALLPAPERS_JS.into(), JS),
@@ -780,6 +782,7 @@ mod tests {
         assert_eq!(get("/js/bar.js").status(), 200);
         assert_eq!(get("/js/overlay.js").status(), 200);
         assert_eq!(get("/js/menu.js").status(), 200);
+        assert_eq!(get("/js/reading.js").status(), 200);
         assert_eq!(get("/js/spaces.js").status(), 200);
         assert_eq!(get("/js/settings.js").status(), 200);
         assert_eq!(get("/js/wallpapers.js").status(), 200);
@@ -857,6 +860,7 @@ mod tests {
             EXTENSIONS_JS,
             EXT_BUTTON_JS,
             READER_JS,
+            READING_JS,
         ] {
             for bad in [".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval("] {
                 assert!(!js.contains(bad), "{bad}");

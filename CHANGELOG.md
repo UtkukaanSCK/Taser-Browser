@@ -3,6 +3,14 @@
 What each release of Taser changed. The release workflow copies a
 version's section into its GitHub release.
 
+## [Unreleased]
+
+### Added
+
+- A reading list, kept on this computer: add the page you are on from the list,
+  a tab from its menu, or a link from the page's menu without opening it. It is
+  in the menu, with the unread pages first; opening one marks it as read.
+
 ## [0.7.0] - 2027-01-02
 
 Two tabs side by side, workspaces, wallpapers and theme colors, a bookmarks

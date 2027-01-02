@@ -74,7 +74,8 @@ data" (a private window's settings have no such button).
 
 **Pinned tabs.** A tab's context menu (right-click, or Shift+F10 / the Menu
 key on a focused tab) has "Pin tab" (or "Unpin tab"), "Mute tab" (or "Unmute tab"; not for a restored tab nobody has shown yet,
-which has no page to mute), "Reload", "Duplicate tab", the split view items
+which has no page to mute), "Reload", "Duplicate tab",
+"Add to reading list" (see "Reading list"), the split view items
 (see "Split view"), the tab group items, the workspace items (see "Workspaces"),
 "Move to new window" (not for a window's only tab, nor at 20 windows), one
 "Move to window: …" per other window, "Close
@@ -256,6 +257,7 @@ menu with these entries of Taser's in it, in Taser's language:
 | | "Open link in split view" | a tab to the right of the page, which stays the active one; a pair the page was in comes apart. Not for a pinned tab |
 | | "Open link in new window" | a new window, private when the page's is. Not in a container |
 | | "Open link in new private window" | a new private window. Not in a private window, where the entry above does it |
+| | "Add link to reading list" | nothing: the link goes on the list, under its text (see "Reading list") |
 | an image | "Open image in new tab" | the image, in a tab behind the page |
 | selected text | "Search DuckDuckGo for “…”" (or the engine chosen in the settings) | the search, in a new tab in front |
 
@@ -1158,6 +1160,41 @@ not been checked by hand yet. An export and a search do not follow the bar's
 order. The overflow list shows what did not fit when it was opened. The empty
 part of the bar does not drag the window.
 
+## Reading list
+
+Pages kept to read later, apart from the bookmarks. "Reading list" in the main
+menu opens it, in the overlay; there is no shortcut for it. Esc closes it.
+
+**Adding.** A page gets on the list in three ways: "Add this page" in the
+panel, for the active tab; "Add to reading list" in a tab's context menu; and
+"Add link to reading list" in the menu of a link in a page, which keeps the
+link under its text without opening it. The last two say "Added to the reading
+list" in a line over the page. Only web addresses are kept (not Taser's own
+pages, nor an address over 8 KB), without a user name or password in them. A
+page already on the list goes back to the top, as unread; "Add this page" is
+off while the active tab's page is among the unread ones.
+
+**Reading.** The panel lists the unread pages, then the read ones, each part
+with the one added last on top: the site's icon if Taser has it, the title and
+the address. Choosing a page opens it in the active tab (Ctrl+click, Ctrl+Enter
+or the middle button: in a new tab, outside any container) and marks it as
+read. ✓ marks a page as read without opening it, ↺ as unread again, and ×
+removes it once it is pressed a second time ("Delete?"). ↑ and ↓ move between
+rows, to the same button, and Home and End to the first and the last row.
+
+**Where it is kept.** In `reading-list.json` on this computer, and nowhere
+else: nothing is sent, and the pages themselves are not saved, only their
+addresses and titles. The list is not history: "Clear browsing data" and
+clearing when Taser closes leave it alone, as they do bookmarks. It is one for
+all windows. A page added in a private window is kept, as a bookmark is; that
+a page was opened in one is not noted, so it stays unread. At most 500 pages
+are kept. A full list takes no more and says so; nothing is dropped to make
+room.
+
+Known limits, left as they are: a page that is only on the list cannot be read
+without a connection; the list has no search and is not in the address bar's
+suggestions; its order cannot be changed.
+
 ## Bookmark import and export
 
 The bookmark list (Ctrl+Shift+O) has "Import…" and "Export…" at its
@@ -1362,6 +1399,7 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | `site-icons.json` | `{"v":1,"icons":[{"site","png"}]}`, oldest first: the icon of a site (host with its port, `www.` dropped) as base64 PNG, for the new tab page's tiles. At most 300 sites, each icon at most 16 KiB of PNG (checked by its signature and header when read), file at most 4 MiB: when they do not all fit the most recently seen sites stay. An entry that is not fit is dropped and the rest is read. Never written for a private window | 2 s after a new site's icon, and at exit (a known icon seen again only moves in the order, written with the next change and at exit; a known site whose icon changes again, as a page with a badge does, is kept in memory and written at most once a minute, with the next write or at exit); on a background thread; emptied by "Delete all history", "Clear browsing data" and clearing history at quit, which also delete its `.bak` and `.corrupt` copies |
 | `bookmarks.json` | `{"v":1,"items":[{"url","title","added","folder"}]}`; `folder` (a list of names, outermost first, at most 16 of up to 128 characters, 512 in all) only for a bookmark in a folder; at most 10,000 items, file at most 4 MiB | on each change |
 | `bookmark-folders.json` | `{"v":1,"folders":[["name","name inside it"]],"order":[{"f":"name"},{"u":"address"}]}`. `folders`: folder paths, outermost name first, kept so a folder outlives its last bookmark; the same limits as a bookmark's `folder`; at most 1,000 paths. `order`: the bookmarks bar as arranged, top-level folders (`f`) and bookmarks (`u`), at most 100, left out until the bar is arranged; it places items and never adds or removes one. File at most 4 MiB. An entry that is not fit is dropped and the rest is read | on each change |
+| `reading-list.json` | `{"v":1,"items":[{"url","title","read"}]}`, the page added last at the end (see "Reading list"); an item that is no web address or repeats one is dropped when read, a missing or unusable `read` is unread; at most 500 items, file at most 1 MiB | on each change |
 | `settings.json` | `engine` (duckduckgo, google, bing, custom), `custom_engine` (your own search engine's `name` and `url`; see "Search keywords"; absent or unusable: none, and `custom` reads as duckduckgo), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `save_passwords` (on/off, default off; see ["Saved passwords"](privacy-and-security.md#saved-passwords)), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `webrtc` (standard, hide-local, proxy-only; default standard, also for anything else; read at start; see ["Network address in calls"](privacy-and-security.md#network-address-in-calls-webrtc)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `theme` (default, blue, green, teal, purple, pink, red, orange, yellow, custom, background; default `default`), `theme_color` (`#rrggbb`: your own theme color, used when `theme` is custom), `corners` (square, normal, round; default normal; see "Theme color and corners"), `density` (normal, compact; default normal; see "Density"), `toolbar` (`order`: home, address, extensions, downloads; `hidden`: any of home, extensions, downloads; an unknown or repeated name is dropped, one that `order` lacks follows in the default order; see "Toolbar buttons"), `bookmarks_bar` (never, always, newtab; default never; see "Bookmarks bar"), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)), `vertical_tabs` (on/off, default off: see "The tab column"), `side_width` (the column's width, 160 to 400, default 220), `side_collapsed` (on/off, default off), `import` (what is still to be brought from another browser: `from` chrome, edge or brave, `bookmarks`, `history`, `extensions` each on/off, `tries` the starts that have worked on it; anything else asks for nothing; see "Importing from another browser"), `newtab` (the new tab page's look: `background` theme, colour, picture or wallpaper, `colour` as `#rrggbb`, `wallpaper` (aurora, dunes, peaks, waves, night, sunset, forest, ocean, blossom, neon, mono, paper; default and anything else aurora; see "Wallpapers"), `behind_tabs` (on/off, default on: the wallpaper or picture behind the tabs and toolbar too), `picture_colour` (`#rrggbb`: the colour the kept picture has most of, written when it is set or found different on reading, removed with it; anything else reads as none), `name`, `clock`, `search`, `sites`, `bookmarks` each on/off, `rows` 1 to 3, `shortcuts` at most 20 of `{"title","url"}`, an address at most 1,024 bytes; a bad field reads as its default and a shortcut that is not fit is dropped; see "The new tab page's look"); `shortcuts` (the keys you changed: an object from an action's name, such as `new-tab`, to `off` or to keys written as `ctrl+shift+84`, the modifiers then the Windows virtual-key code; an entry that does not read, is refused or repeats another's keys leaves that action with its default keys, an unknown name is ignored, and `menu` cannot be `off`; see "Keyboard shortcuts"); file at most 128 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking`, `first_run_ublock` and `import` (removed for "Don't import") and keeps the rest |
 | `newtab-background.jpg` | the copy of your new tab page picture: a JPEG of at most 2,560 pixels a side and 3 MiB (a longer file is not read); written as a temporary file, flushed, then renamed, with no `.bak`; the original's path is not stored | when a picture is chosen; deleted by "Remove picture" |
 | `import-tmp\` | a copy of another browser's history while it is read (see "Importing from another browser") | during an import; deleted after it, and emptied at each start |
@@ -1514,7 +1552,7 @@ x.y.z" (first, only while a newer version is offered; see "Updating"
 below), new tab, "Home page" and "Extension pop-ups" (each only while its
 toolbar button is turned off; see "Toolbar buttons" below), pin or unpin the active tab, the reader view (see "Reader view"
 below), find, zoom (−, +, reset),
-print, picture in picture, screenshot, full-page screenshot, history, bookmarks, downloads, "Customize" (see "Customize" below), settings, "Extensions" (see
+print, picture in picture, screenshot, full-page screenshot, history, bookmarks, "Reading list" (see "Reading list"), downloads, "Customize" (see "Customize" below), settings, "Extensions" (see
 ["Extensions"](extensions.md)) and "Exit" (last; Ctrl+Shift+Q), which quits with
 every window open. Each item calls what its own shortcut
 calls. Esc closes the menu (and the extensions list and the site information

@@ -98,7 +98,7 @@ fn add_entries(
 }
 
 fn read_target(target: &ICoreWebView2ContextMenuTarget) -> windows::core::Result<Target> {
-    let (mut link, mut selection, mut editable) = (BOOL(0), BOOL(0), BOOL(0));
+    let (mut link, mut named, mut selection, mut editable) = (BOOL(0), BOOL(0), BOOL(0), BOOL(0));
     let mut kind = COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND::default();
     let text = |read: &dyn Fn(*mut PWSTR) -> windows::core::Result<()>| {
         let mut value = PWSTR::null();
@@ -115,6 +115,10 @@ fn read_target(target: &ICoreWebView2ContextMenuTarget) -> windows::core::Result
         target.Kind(&mut kind)?;
         if link.as_bool() {
             out.link = Some(text(&|v| target.LinkUri(v))?);
+            target.HasLinkText(&mut named)?;
+            if named.as_bool() {
+                out.link_text = Some(text(&|v| target.LinkText(v))?);
+            }
         }
         // `HasSourceUri` is not asked: WebView2 says no for an image whose
         // address it then gives. (A video or a sound has an address too.)
@@ -135,20 +139,19 @@ fn menu_item(
     place: Place,
     proxy: &Proxy,
 ) -> windows::core::Result<ICoreWebView2ContextMenuItem> {
-    let Entry { label, action, url } = entry;
     let proxy = proxy.clone();
     let mut token = 0i64;
     // SAFETY: UI thread (a handler calls this), owned interfaces; the label's
     // HSTRING outlives the call, and the item owns its handler (module docs).
     unsafe {
         let item = environment.CreateContextMenuItem(
-            &HSTRING::from(label),
+            &HSTRING::from(&entry.label),
             None::<&IStream>,
             COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
         )?;
         item.add_CustomItemSelected(
             &CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
-                let _ = proxy.send_event(UserEvent::PageMenu(place.tab, action, url.clone()));
+                let _ = proxy.send_event(UserEvent::PageMenu(place.tab, entry.clone()));
                 Ok(())
             })),
             &mut token,
