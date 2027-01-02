@@ -735,6 +735,10 @@ pub fn on_event(app: &mut App, tab: TabId, ev: Event) {
         Event::Loaded => app.policy.crashed.retain(|t| *t != tab),
         Event::Answers => app.policy.answers(tab),
         Event::LeaveLate(number) => {
+            log!("T late, still waiting: {}", app.policy.still_leaving(tab, number));
+            if std::env::var_os("XB_NO_END").is_some() {
+                return;
+            }
             if app.policy.still_leaving(tab, number)
                 && let Some(view) = app.page_view(tab)
             {

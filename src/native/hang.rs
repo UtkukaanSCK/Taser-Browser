@@ -40,9 +40,9 @@ mod imp {
         let listed = {
             // SAFETY: UI thread, owned interfaces; `page` is a local out
             // parameter (module docs of `native`).
-            unsafe { webview.cast::<ICoreWebView2_20>()?.FrameId(&mut page)? };
+            unsafe { webview.cast::<ICoreWebView2_20>()?.FrameId(&mut page)? }; log!("T unsafe   webview cast   ICoreWebView         FrameId  mut page     ");
             GetProcessExtendedInfosCompletedHandler::create(Box::new(move |result, list| {
-                result?;
+                result?; log!("T result  ");
                 if let Some((process, pages)) = list.map(|l| find(&l, page)).transpose()?.flatten() {
                     watch(process, pages, done);
                 }
@@ -64,23 +64,31 @@ mod imp {
         unsafe { list.Count(&mut count)? };
         for i in 0..count {
             // SAFETY: as above; `i` is below the count.
-            let info = unsafe { list.GetValueAtIndex(i)? };
+            let info = unsafe { list.GetValueAtIndex(i)? }; log!("T let info   unsafe   list GetValueAtIndex i     ");
+            // Only a renderer has frames; the runtime crashes when asked for
+            // those of another process.
+            let mut kind = COREWEBVIEW2_PROCESS_KIND::default();
             // SAFETY: as above.
-            let frames = unsafe { info.AssociatedFrameInfos()?.GetIterator()? };
+            unsafe { info.ProcessInfo()?.Kind(&mut kind)? }; log!("T unsafe   info ProcessInfo    Kind  mut kind     ");
+            if kind != COREWEBVIEW2_PROCESS_KIND_RENDERER {
+                continue;
+            }
+            // SAFETY: as above.
+            let frames = unsafe { info.AssociatedFrameInfos()?.GetIterator()? }; log!("T let frames   unsafe   info AssociatedFrameInfos    GetIterator      ");
             let (mut here, mut pages) = (false, 0u32);
             let mut more = BOOL(0);
             // SAFETY: as above; the iterator is moved on only while it says
             // that it has a current frame.
             unsafe {
-                frames.HasCurrent(&mut more)?;
+                frames.HasCurrent(&mut more)?; log!("T frames HasCurrent  mut more   ");
                 while more.as_bool() {
                     let frame = frames.GetCurrent()?.cast::<ICoreWebView2FrameInfo2>()?;
                     let (mut id, mut kind) = (0u32, COREWEBVIEW2_FRAME_KIND::default());
-                    frame.FrameId(&mut id)?;
+                    frame.FrameId(&mut id)?; log!("T frame FrameId  mut id   ");
                     frame.FrameKind(&mut kind)?;
                     pages += u32::from(kind == COREWEBVIEW2_FRAME_KIND_MAIN_FRAME);
                     here |= id == page;
-                    frames.MoveNext(&mut more)?;
+                    frames.MoveNext(&mut more)?; log!("T frames MoveNext  mut more   ");
                 }
             }
             if here {

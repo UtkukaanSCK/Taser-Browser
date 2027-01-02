@@ -1,0 +1,31 @@
+name: Hang trace
+on:
+  push:
+    branches: [claude/hang-trace-1798924380]
+permissions:
+  contents: read
+jobs:
+  trace:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - shell: bash
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "false"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        run: rustup toolchain install && cargo build --release --locked -p taser --features selftest
+      - shell: pwsh
+        run: |
+          foreach ($m in 'fix', 'control') {
+            $env:XB_SELFTEST_DIR = "$env:RUNNER_TEMP\$m"; $env:XB_SELFTEST_SUITES = 'hung-page'
+            if ($m -eq 'control') { $env:XB_NO_END = '1' }
+            New-Item -ItemType Directory -Force $env:XB_SELFTEST_DIR | Out-Null
+            $p = Start-Process -FilePath "$PWD\target\release\taser.exe" -PassThru
+            if (-not $p.WaitForExit(240000)) { taskkill /T /F /PID $p.Id }
+            "== $m exit $($p.ExitCode)"
+            Get-Content "$env:XB_SELFTEST_DIR\selftest.log" | % { "S| $_" }
+            Get-Content "$env:XB_SELFTEST_DIR\profile\taser.log" | % { "L| $_" }
+          }
