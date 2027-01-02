@@ -27,6 +27,9 @@ pub enum GroupCmd {
     /// `group-menu:<group>:<x>[:<y>]`: right click, Shift+F10 or the Menu key
     /// on its chip; the menu opens at `at`.
     Menu { group: GroupId, at: MenuAt },
+    /// `group-move:<group>:<index>`: the user dropped the group by its chip, its
+    /// first tab at strip position `to`.
+    Move { group: GroupId, to: usize },
     /// `group-name:<group>:<text>`: the menu's name field, as it is typed.
     Rename { group: GroupId, name: GroupName },
     /// `group-color:<group>:<colour>`.
@@ -40,12 +43,13 @@ pub enum GroupCmd {
 }
 
 impl GroupCmd {
-    pub const NAMES: [&'static str; 10] = [
+    pub const NAMES: [&'static str; 11] = [
         "group-new",
         "group-add",
         "group-remove",
         "group-toggle",
         "group-menu",
+        "group-move",
         "group-name",
         "group-color",
         "group-newtab",
@@ -69,6 +73,11 @@ impl GroupCmd {
             "group-menu" => {
                 let (g, at) = pair()?;
                 Some(Self::Menu { group: group(g)?, at: MenuAt::parse(at)? })
+            }
+            // The index is at most a `u16`; `Tabs::move_group` refuses one past the end.
+            "group-move" => {
+                let (g, to) = pair()?;
+                Some(Self::Move { group: group(g)?, to: to.parse::<u16>().ok()?.into() })
             }
             "group-name" => {
                 let (g, text) = pair()?;
@@ -141,6 +150,11 @@ pub fn on_command(app: &mut App, cmd: GroupCmd) {
         GroupCmd::Remove(id) => regroup(app, |tabs| tabs.remove_from_group(id)),
         GroupCmd::Toggle(group) => toggle(app, group),
         GroupCmd::Menu { group, at } => open_menu(app, group, at),
+        GroupCmd::Move { group, to } => {
+            app.win_mut().tabs.move_group(group, to);
+            // Always answered with a render, as a tab's move is (`StripCmd::Move`).
+            app.mark_dirty();
+        }
         GroupCmd::Rename { group, name } => {
             if app.win().overlay.mode == Mode::GroupMenu && app.win_mut().tabs.set_group_name(group, name) {
                 app.mark_dirty();
@@ -302,6 +316,7 @@ mod tests {
         for bad in ["group-menu:9:120:", "group-menu:9::640", "group-menu:9:1:2:3", "group-menu:9:1:65536"] {
             assert_eq!(p(bad), None, "{bad}");
         }
+        assert_eq!(p("group-move:9:3"), g(GroupCmd::Move { group: GroupId(9), to: 3 }));
         let name = GroupName::new("a:b").expect("short");
         assert_eq!(p("group-name:9:a:b"), g(GroupCmd::Rename { group: GroupId(9), name }));
         assert_eq!(p("group-name:9:"), g(GroupCmd::Rename { group: GroupId(9), name: GroupName::default() }));
@@ -315,8 +330,17 @@ mod tests {
             }
         }
         let long = format!("group-name:9:{}", "a".repeat(crate::tabs::MAX_GROUP_NAME + 1));
-        for bad in ["group-add:4", "group-add:4:9:1", "group-menu:9:65536", "group-color:9:black", "group-name:9:a\nb"]
-        {
+        for bad in [
+            "group-add:4",
+            "group-add:4:9:1",
+            "group-menu:9:65536",
+            "group-move:9",
+            "group-move:9:3:1",
+            "group-move:9:-1",
+            "group-move:9:65536",
+            "group-color:9:black",
+            "group-name:9:a\nb",
+        ] {
             assert_eq!(p(bad), None, "{bad}");
         }
         assert_eq!(p(&long), None);

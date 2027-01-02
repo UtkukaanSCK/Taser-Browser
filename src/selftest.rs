@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1791;
+const EXPECTED_CHECKS: u32 = 1796;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1303;
+const FINAL_STEP: u32 = 1311;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -134,7 +134,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "workspaces", first: 1260, last: 1276, needs_overlay: true, checks: 18 },
     Suite { name: "page-menu", first: 1277, last: 1287, needs_overlay: false, checks: 11 },
     Suite { name: "tab-release", first: 1288, last: 1291, needs_overlay: false, checks: 3 },
-    Suite { name: "hung-page", first: 1292, last: 1303, needs_overlay: false, checks: 10 },
+    Suite { name: "hung-page", first: 1292, last: 1302, needs_overlay: false, checks: 8 },
+    Suite { name: "group-drag", first: 1303, last: 1311, needs_overlay: false, checks: 7 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1676,7 +1677,15 @@ const DELAYS: &[u64] = &[
     500, // 1300 check both pages; to the window it opened (gate: loaded again)
     300, // 1301 check that one is marked as crashed; Ctrl+R (gate: in front)
     500, // 1302 check it is back (gate: loaded again)
-    900, // 1303 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 1303 four tabs (gate: idle)
+    300, // 1304 group the two in the middle (gate: loaded, the strip drawn)
+    300, // 1305 drag the group past the last tab, and check it is held whole (gate: the chip drawn)
+    500, // 1306 check where it landed; collapse it (gate: the new order, drawn)
+    300, // 1307 drag it back by its chip (gate: drawn collapsed)
+    500, // 1308 check where it landed; to its last tab (gate: the first order, drawn)
+    300, // 1309 close that one (gate: loaded)
+    300, // 1310 check the shown one is of the group; two tabs (gate: three tabs, idle)
+    900, // 1311 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4391,6 +4400,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| page_menu_gate(n))
                 .or_else(|| tab_release_gate(n))
                 .or_else(|| hung_page_gate(n))
+                .or_else(|| group_drag_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
@@ -12489,6 +12499,7 @@ fn run(app: &mut App, n: u32) {
         1277..=1287 => page_menu_step(app, n),
         1288..=1291 => tab_release_step(app, n),
         1292..=1302 => hung_page_step(app, n),
+        1303..=1310 => group_drag_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -29389,10 +29400,114 @@ fn hung_page_step(app: &mut App, n: u32) {
             let sc = press(app, vk::R, CTRL);
             check("page-that-hung-with-it-takes-the-reload-keys", sc == Some(Shortcut::Reload), format!("{sc:?}"));
         }
-        // The finale closes the two tabs.
         1302 => page_eval(app, "page-that-hung-with-it-is-back", "location.href", |r| {
             check("page-that-hung-with-it-is-back", r.contains("hung=b"), &r);
         }),
+        _ => {}
+    }
+}
+
+// ---- Dragging a whole group, closing inside one (suite `group-drag`) ----
+
+/// Drags the first chip until its group's edge is 10 px past the middle of tab
+/// `id`, `forward` or back, lets go, and clicks the chip as the browser may
+/// after a release. `off`: how far the chip and each shown tab of the group
+/// were from where the pointer had them; `order`: the tabs just before letting
+/// go.
+const DRAG_CHIP_JS: &str = "(id, forward) => { const list = document.getElementById('tablist'); \
+    const chip = list.querySelector('.chip'), tabs = [...list.querySelectorAll('[role=tab]')]; \
+    const held = [chip, ...tabs.filter((t) => t.dataset.group === chip.dataset.group && !t.hidden)]; \
+    const box = (el) => el.getBoundingClientRect(), was = held.map((el) => box(el).left); \
+    const passed = box(tabs.find((t) => t.dataset.id === String(id))), mid = passed.left + passed.width / 2; \
+    const by = forward ? mid + 10 - box(held[held.length - 1]).right : mid - 10 - was[0]; \
+    const from = was[0] + 5; \
+    const send = (type, clientX) => chip.dispatchEvent(new PointerEvent(type, \
+        { button: 0, pointerId: 1, bubbles: true, cancelable: true, clientX })); \
+    send('pointerdown', from); send('pointermove', from + by); send('pointermove', from + by); \
+    const off = held.map((el, i) => Math.abs(Math.round(box(el).left - was[i] - by))); \
+    const order = [...list.querySelectorAll('[role=tab]')].map((t) => t.dataset.id); \
+    send('pointerup', from + by); \
+    chip.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })); \
+    return `off=${off};order=${order}`; }";
+
+fn group_drag_gate(n: u32) -> Option<Gate> {
+    fn strip(ok: fn(&str) -> bool) -> Script {
+        in_ui(|| STRIP_GROUPS_JS.to_string(), ok)
+    }
+    Some(match n {
+        1303 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        1304 => Gate::app(|app| loaded(app, GROUP_A) && app.win().tabs.len() == 4 && answered())
+            .and(strip(|r| field(r, "tabs") == "4")),
+        1305 => Gate::app(|app| group_urls(app).len() == 2 && answered())
+            .and(strip(|r| field(r, "chips") == "1" && field(r, "open") == "true")),
+        1306 => Gate::app(|app| strip_urls(app) == [GROUP_A, GROUP_D, GROUP_B, GROUP_C] && answered()),
+        1307 => Gate::app(|app| collapsed(app) && answered()).and(strip(|r| field(r, "open") == "false")),
+        1308 => Gate::app(|app| strip_urls(app) == [GROUP_A, GROUP_B, GROUP_C, GROUP_D] && answered()),
+        1309 => Gate::app(|app| loaded(app, GROUP_C) && answered()),
+        1310 => Gate::app(|app| app.win().tabs.len() == 3 && idle(app) && answered()),
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+fn group_drag_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    match n {
+        1303 => {
+            crate::overlay::close(app);
+            app.foreground = None;
+            close_settings(app);
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(GROUP_A.into())));
+            for url in [GROUP_B, GROUP_C, GROUP_D] {
+                app.add_tab(url, crate::tabs::Placement::End);
+            }
+            app.mark_dirty();
+        }
+        1304 => {
+            for (key, url) in [("gd-b", GROUP_B), ("gd-c", GROUP_C), ("gd-d", GROUP_D)] {
+                remember(key, tab_at(app, url).map_or(-1, i64::from));
+            }
+            gd_group(app);
+        }
+        1305 => {
+            let [b, c, d] = ["gd-b", "gd-c", "gd-d"].map(recalled_tab);
+            let js = format!("({DRAG_CHIP_JS})({d}, true)");
+            ui_eval(app, "a-held-chip-takes-its-tabs-along", &js, move |r| {
+                let moved = field(&r, "order").ends_with(&format!("{d},{b},{c}"));
+                check("a-held-chip-takes-its-tabs-along", moved && field(&r, "off") == "0,0,0", &r);
+            });
+        }
+        1306 => {
+            check(
+                "a-group-dropped-by-its-chip-moves-whole",
+                strip_urls(app) == [GROUP_A, GROUP_D, GROUP_B, GROUP_C] && group_urls(app) == [GROUP_B, GROUP_C],
+                app.win().tabs.to_json(),
+            );
+            check("a-dragged-chip-is-not-clicked-too", !collapsed(app), app.win().tabs.to_json());
+            gd_toggle(app);
+        }
+        1307 => ui_js(app, &format!("({DRAG_CHIP_JS})({}, false)", recalled_tab("gd-d"))),
+        1308 => {
+            check(
+                "a-collapsed-group-moves-with-its-hidden-tabs",
+                strip_urls(app) == [GROUP_A, GROUP_B, GROUP_C, GROUP_D]
+                    && group_urls(app) == [GROUP_B, GROUP_C]
+                    && collapsed(app),
+                app.win().tabs.to_json(),
+            );
+            app.activate(recalled_tab("gd-c"));
+        }
+        1309 => app.handle(UserEvent::Shortcut(here(app), Shortcut::CloseTab)),
+        1310 => {
+            check(
+                "closing-a-groups-last-tab-goes-to-the-one-before-it",
+                app.win().tabs.active() == Some(recalled_tab("gd-b")),
+                app.win().tabs.to_json(),
+            );
+            // The finale closes two.
+            app.close_tab(recalled_tab("gd-d"), true);
+        }
         _ => {}
     }
 }
@@ -30557,8 +30672,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("hung-page,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1292..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("group-drag,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1303..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

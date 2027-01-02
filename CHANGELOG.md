@@ -3,6 +3,17 @@
 What each release of Taser changed. The release workflow copies a
 version's section into its GitHub release.
 
+## [Unreleased]
+
+### Added
+
+- Drag a tab group by its name to move the whole group.
+
+### Changed
+
+- Closing the tab you are on in a group goes to another tab of that group while
+  it has one.
+
 ## [0.7.0] - 2027-01-02
 
 Two tabs side by side, workspaces, wallpapers and theme colors, a bookmarks

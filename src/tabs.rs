@@ -544,8 +544,8 @@ impl Tabs {
     }
 
     /// Removes a tab. If it was active, its split partner becomes active, else
-    /// the tab to its right (or else left), one a collapsed group does not hide
-    /// if there is one.
+    /// the tab to its right (or else left): one of its own group while that
+    /// has any, then one a collapsed group does not hide if there is one.
     /// Returns false if no such tab.
     pub fn close(&mut self, id: TabId) -> bool {
         self.take(id).is_some()
@@ -566,7 +566,11 @@ impl Tabs {
         self.recent.retain(|t| *t != id);
         if self.active == Some(id) {
             let shown = |t: &&Tab| !self.is_hidden(t);
-            let near = self.tabs[i..].iter().find(shown).or_else(|| self.tabs[..i].iter().rev().find(shown));
+            // A group's tabs are next to each other, so its nearest is beside `i`.
+            let mate = |j: usize| self.tabs.get(j).filter(|t| t.group.is_some() && t.group == tab.group);
+            let near = mate(i).or_else(|| mate(i.checked_sub(1)?));
+            let near = near.or_else(|| self.tabs[i..].iter().find(shown));
+            let near = near.or_else(|| self.tabs[..i].iter().rev().find(shown));
             let near = near.or_else(|| self.tabs.get(i)).or_else(|| self.tabs.last()).map(|t| t.id);
             self.active = partner.or(near);
             if let Some(next) = self.active {

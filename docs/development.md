@@ -320,7 +320,7 @@ distributed.** A normal build has neither the fake nor that policy.
 #### Suites
 
 The steps are one script: most check what the step before did. They are cut
-into fifty-nine suites, runs of consecutive steps that each start right after a step
+into sixty suites, runs of consecutive steps that each start right after a step
 that leaves one tab and a window of 1200x800, with no overlay open, except
 `policy`: step 211 leaves a second tab with the print preview up, and
 `policy`'s first step (212) closes it; `tab-search`: the full run arrives
@@ -393,7 +393,8 @@ sum of the `checks`, which a unit test keeps.
 | `workspaces` | 1260-1276 | workspaces, from two tabs: no button in the strip without any; the panel opened from the main menu, with its note; a new one shown with a new tab and the keyboard in its name field, the name typed (by script) on the strip's button; the other's pages open but hidden, a tab one of them opens staying with it, back with the shortcut and not loaded again; a tab sent over from its menu; both in the session file and back from it, the hidden one's page not loaded; a row of the panel; the last tab closed leaving a new one; deleting, with its question | 18 | not measured |
 | `page-menu` | 1277-1287 | Taser's entries in the menu of a web page, opened with Shift+F10 and kept closed by the test, which reads what it holds and selects an entry: a link's entries in order, WebView2's new window entry gone; the link in a tab behind, beside the page, in a private and in a new window; the selected text's search after "Copy", opened in front; an image in a tab behind; no split view on a pinned tab; none of the entries on a `javascript:` link | 11 | not measured |
 | `tab-release` | 1288-1291 | long-asleep tabs, from one tab, two behind it on a tall loopback page and the times cut to half a second: the one nobody touched loses its page and keeps its tab, title and address; the one given a user gesture sleeps on; the first, selected, is loaded and scrolled where it was | 3 | not measured |
-| `hung-page` | 1292-1303 | a page whose script does not let go, from one tab: "Page not responding" in the address box once it is pressed, and the mark gone, with the page kept, when the script ends; one that never ends, with a window it opened in the same renderer: the mark's "Reload" brings the page back, and the window, marked as crashed, comes back with Ctrl+R; then the last tabs close | 10 | not measured |
+| `hung-page` | 1292-1302 | a page whose script does not let go, from one tab: "Page not responding" in the address box once it is pressed, and the mark gone, with the page kept, when the script ends; one that never ends, with a window it opened in the same renderer: the mark's "Reload" brings the page back, and the window, marked as crashed, comes back with Ctrl+R | 8 | not measured |
+| `group-drag` | 1303-1311 | a tab group dragged by its chip, from one tab, with pointer events made in the strip (no real pointer): the chip and its tabs held together under the pointer, the whole group past the next tab, the click that ends the drag not collapsing it, and back again while collapsed; the group's last tab closed, which shows the one before it in the group; then the last tabs close | 7 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -457,10 +458,10 @@ does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
 A new step goes in front of the finale, `FINAL_STEP` (it closes the last tab
-and ends a full run), so it joins the last suite, `hung-page`: see the
-`xb-selftest` skill for what to update. `hung-page` starts from one tab of
+and ends a full run), so it joins the last suite, `group-drag`: see the
+`xb-selftest` skill for what to update. `group-drag` starts from one tab of
 the window (its first step closes what the suite before left), and its last
-step before the finale opens the second tab the finale closes: a step added
+step before the finale leaves the two tabs the finale closes: a step added
 to it must leave one window with two tabs there.
 
 #### Test hosts
