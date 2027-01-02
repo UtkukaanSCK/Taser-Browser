@@ -5,7 +5,7 @@
 // What the mark means is written into #security-status, which screen readers
 // read out when it changes. The mark's icon and text sit in a button that
 // opens the site information panel (src/site_info.rs) under it, or closes it;
-// a crashed page adds a second button that reloads it.
+// a page that crashed or does not respond adds a second button that reloads it.
 (() => {
   const mark = ui.$("security");
   const text = ui.$("security-text");
@@ -20,12 +20,17 @@
     cert: [xbT("security.cert.text"), xbT("security.cert.status")],
     taser: ["", xbT("security.taser.status")],
   };
-  // The crashed page's sentence names the keys that reload it, while there are
+  // The sentence of a page to reload names the keys for it, while there are
   // some (ui.keys, core.js), so it is put together at each render.
-  const crashed = () => {
-    const keys = ui.keys.reload;
-    const sentence = keys ? xbT("security.crashed.status", { keys }) : xbT("security.crashed.status-no-keys");
-    return [xbT("security.crashed.text"), sentence];
+  const RELOADS = {
+    crashed: (keys) => [
+      xbT("security.crashed.text"),
+      keys ? xbT("security.crashed.status", { keys }) : xbT("security.crashed.status-no-keys"),
+    ],
+    hung: (keys) => [
+      xbT("security.hung.text"),
+      keys ? xbT("security.hung.status", { keys }) : xbT("security.hung.status-no-keys"),
+    ],
   };
   // "cert" once Rust distrusts every https page for the rest of the session
   // (too many certificate errors to remember each site). The new sentence
@@ -48,18 +53,19 @@
   });
 
   window.xbSecurity = Object.freeze({
-    /** `state`: "" (no mark), "secure", "insecure", "cert", "crashed" or "taser"
-     *  (a page of Taser's own: a mark, but no site to ask about).
+    /** `state`: "" (no mark), "secure", "insecure", "cert", "crashed",
+     *  "hung" or "taser" (a page of Taser's own: a mark, but no site to ask about).
      *  `distrust`: no https page counts as secure until the next start. */
     render(state, distrust) {
-      const usual = state === "crashed" ? crashed() : Object.hasOwn(STATES, state) ? STATES[state] : null;
+      const reloads = Object.hasOwn(RELOADS, state);
+      const usual = reloads ? RELOADS[state](ui.keys.reload) : Object.hasOwn(STATES, state) ? STATES[state] : null;
       const known = state === "cert" && distrust === true ? DISTRUST : usual;
       const said = known ? known[1] : "";
       // Written only when it changes: every render comes through here, and
       // the same sentence must not be read out again.
       if (status.textContent !== said) status.textContent = said;
       mark.hidden = !known;
-      reload.hidden = state !== "crashed";
+      reload.hidden = !reloads;
       if (!known) {
         delete mark.dataset.state;
         return;

@@ -21,6 +21,9 @@
 //!   (`display`).
 //! - **Crashed tab**: remembered until the tab navigates again, shown in the
 //!   indicator together with a reload button.
+//! - **Page that does not answer**: marked the same way, until it answers or
+//!   is gone. Reloading it ends its renderer, which also frees the pages that
+//!   shared it; those are then crashed tabs.
 //!
 //! # The question (external-launch confirmation)
 //!
@@ -39,7 +42,7 @@
 //! (`ui::ui_builder`). If the application then does not start, the question
 //! stays to say so.
 
-use crate::app::{App, Failure, PageEvent};
+use crate::app::{App, Failure, PageEvent, UserEvent};
 use crate::overlay::Mode;
 use crate::tabs::TabId;
 use std::borrow::Cow;
@@ -553,6 +556,8 @@ pub enum Event {
     Failed,
     /// A page finished loading without error.
     Loaded,
+    /// A page that did not answer does again (`on_page_failed` asked it).
+    Answers,
     /// WebView2 was about to open `uri` in another application (and was
     /// stopped). `user`: the page had a user gesture for it.
     ExternalLaunch { uri: String, origin: String, user: bool },
@@ -580,6 +585,12 @@ pub struct State {
     failed: Vec<TabId>,
     /// Tabs whose renderer exited and that have not navigated since.
     crashed: Vec<TabId>,
+    /// Tabs whose page does not answer: its renderer is busy, and with it
+    /// every page that shares it (a window it opened).
+    hung: Vec<TabId>,
+    /// Hung tabs the user reloads: loaded again once their renderer, which
+    /// was told to end, has gone.
+    reloading: Vec<TabId>,
     pub launch: ExternalLaunch,
     /// Launches without a user gesture, dropped unseen.
     #[cfg(feature = "selftest")]
@@ -606,6 +617,35 @@ impl State {
 
     pub fn is_crashed(&self, tab: TabId) -> bool {
         self.crashed.contains(&tab)
+    }
+
+    pub fn is_hung(&self, tab: TabId) -> bool {
+        self.hung.contains(&tab)
+    }
+
+    /// The user reloads `tab`. True if its page hangs: then its renderer has
+    /// to end first, as a page that never lets go does not go for a load of
+    /// the same site either.
+    pub fn reload_ends_page(&mut self, tab: TabId) -> bool {
+        let hung = self.is_hung(tab);
+        if hung && !self.reloading.contains(&tab) {
+            self.reloading.push(tab);
+        }
+        hung
+    }
+
+    /// Whether `tab`, whose renderer has just gone, was waiting for that to
+    /// load again. Asked once.
+    pub fn take_reloading(&mut self, tab: TabId) -> bool {
+        let waited = self.reloading.contains(&tab);
+        self.reloading.retain(|t| *t != tab);
+        waited
+    }
+
+    /// (Not `reloading`: the question to the page can come back as its
+    /// renderer ends, before WebView2 says that it did.)
+    fn answers(&mut self, tab: TabId) {
+        self.hung.retain(|t| *t != tab);
     }
 
     /// The certificate of the server of `request` failed while the tab's
@@ -657,9 +697,13 @@ pub fn on_event(app: &mut App, tab: TabId, ev: Event) {
                 t.asked_permission = false;
             }
             app.policy.set_failed(tab, error);
+            // Another document is there, so the one that hung is not.
+            app.policy.answers(tab);
+            app.policy.take_reloading(tab);
         }
         Event::Failed => app.policy.set_failed(tab, true),
         Event::Loaded => app.policy.crashed.retain(|t| *t != tab),
+        Event::Answers => app.policy.answers(tab),
         Event::ExternalLaunch { user: false, .. } => {
             #[cfg(feature = "selftest")]
             {
@@ -698,7 +742,8 @@ pub fn on_page(app: &mut App, tab: TabId, ev: &PageEvent) {
         sync_question(app);
     }
     // Any navigation ends "crashed": the tab is doing something again, and
-    // the mark must not sit on whatever comes next.
+    // the mark must not sit on whatever comes next. Not "hung": a load that
+    // starts has still to get past the page that hangs (`Event::Page`).
     if matches!(ev, PageEvent::Navigating { .. }) && app.policy.is_crashed(tab) {
         app.policy.crashed.retain(|t| *t != tab);
         app.mark_dirty();
@@ -712,13 +757,32 @@ pub fn on_switch(app: &mut App) {
     crate::webstore::on_switch(app);
 }
 
-/// A content tab's renderer failed. A hung renderer may still answer again;
-/// only one that exited leaves a dead page behind.
+/// A content tab's renderer failed. A hung renderer may still answer again:
+/// it is asked to, once, and answers when it can. Only one that exited leaves
+/// a dead page behind.
 pub fn on_page_failed(app: &mut App, tab: TabId, failure: Failure) {
     app.policy.launch.drop_for(tab);
     sync_question(app);
-    if failure == Failure::RendererExited && !app.policy.crashed.contains(&tab) {
-        app.policy.crashed.push(tab);
+    match failure {
+        Failure::RendererExited => {
+            app.policy.hung.retain(|t| *t != tab);
+            if !app.policy.crashed.contains(&tab) {
+                app.policy.crashed.push(tab);
+            }
+        }
+        // WebView2 says it again and again while the page hangs.
+        Failure::RendererUnresponsive if !app.policy.is_hung(tab) => {
+            let proxy = app.proxy().clone();
+            let Some(view) = app.page_view(tab) else { return };
+            let asked = view.evaluate_script_with_callback("0", move |_| {
+                let _ = proxy.send_event(UserEvent::Policy(tab, Event::Answers));
+            });
+            if asked.is_ok() {
+                app.policy.hung.push(tab);
+                app.mark_dirty();
+            }
+        }
+        Failure::RendererUnresponsive | Failure::Browser => {}
     }
 }
 
@@ -825,14 +889,16 @@ pub fn on_command(app: &mut App, cmd: LaunchCmd) {
 /// The indicator's state for the active tab, as the script `App::flush`
 /// appends to its render call. Also forgets tabs that are gone.
 pub fn render_js(app: &mut App) -> String {
-    let tabs = &app.wins.current().tabs;
+    let wins = &app.wins;
+    let tabs = &wins.current().tabs;
     let policy = &mut app.policy;
-    for list in [&mut policy.crashed, &mut policy.failed] {
-        list.retain(|t| tabs.get(*t).is_some());
+    for list in [&mut policy.crashed, &mut policy.failed, &mut policy.hung, &mut policy.reloading] {
+        list.retain(|t| wins.iter().any(|(_, w)| w.tabs.get(*t).is_some()));
     }
     let active = tabs.active().and_then(|id| tabs.get(id));
     let state = match active {
         Some(t) if policy.is_crashed(t.id) => "crashed",
+        Some(t) if policy.is_hung(t.id) => "hung",
         // A page of Taser's own: no site behind it, and no lock to give.
         Some(t) if !t.is_web() => "taser",
         Some(t) => match policy.indicator(t.id, &t.url, &t.page_url) {
@@ -852,6 +918,20 @@ pub fn render_js(app: &mut App) -> String {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    #[test]
+    fn only_a_hung_page_is_ended_to_reload_it() {
+        let mut state = State { hung: vec![1, 2], ..Default::default() };
+        assert!(!state.reload_ends_page(3), "answers: an ordinary reload");
+        assert!(!state.take_reloading(3));
+        assert!(state.reload_ends_page(1));
+        assert!(state.reload_ends_page(1), "pressed again while it ends");
+        state.answers(1);
+        assert!(state.take_reloading(1), "the question came back first");
+        assert!(!state.take_reloading(1), "loaded again once");
+        assert!(!state.take_reloading(2), "shared the renderer, not reloaded by the user");
+        assert!(state.is_hung(2));
+    }
 
     #[test]
     fn indicator_follows_scheme_and_certificate() {
