@@ -1,0 +1,25 @@
+# Throwaway: tries the winget manifests on a clean runner. Never merged.
+name: winget try
+on: push
+permissions: {contents: read}
+jobs:
+  try:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - shell: pwsh
+        run: |
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+          winget --version
+          winget settings --enable LocalManifestFiles
+          winget validate --manifest m; "validate: $LASTEXITCODE"
+          winget install --manifest m --silent --accept-package-agreements --accept-source-agreements --disable-interactivity; "install: $LASTEXITCODE"
+          Get-ItemProperty $key -ErrorAction SilentlyContinue | Where-Object DisplayName -like 'Taser*' | Format-List PSChildName, DisplayName, Publisher, DisplayVersion, QuietUninstallString
+          Test-Path "$env:LOCALAPPDATA\Programs\Taser\taser.exe"
+          winget list --name Taser --accept-source-agreements --disable-interactivity
+          winget uninstall --manifest m --silent --disable-interactivity; "uninstall: $LASTEXITCODE"
+          Start-Sleep 5
+          Test-Path "$env:LOCALAPPDATA\Programs\Taser\taser.exe"
+          exit 0
