@@ -1629,7 +1629,7 @@ const DELAYS: &[u64] = &[
     300, // 1257 check the cleaned address; an empty window that cannot be held (gate: the cleaned page loaded)
     300, // 1258 check null and no tab; an address no page may open (gate: the page's `window.open` answered)
     300, // 1259 check it opened nothing, or an empty tab (gate: the page's `window.open` answered)
-    300, // 1260 one tab, on a page of a test host (gate: one window, idle)
+    300, // 1260 one tab, on a page of a local server (gate: one window, idle)
     300, // 1261 a link, a text and an image in it; the link's menu (gate: the page loaded)
     300, // 1262 check its entries; choose the new tab (gate: a menu asked for)
     300, // 1263 check the tab behind; choose the split view (gate: the tab loaded)
@@ -29622,16 +29622,21 @@ fn empty_windows_step(app: &mut App, n: u32) {
 
 // ---- Taser's entries in a page's menu (suite `page-menu`) ----
 // `native::page_menu_probe` keeps every menu of a page closed: it records what
-// the menu holds and selects the entry a step asked for.
+// the menu holds and selects the entry a step asked for. WebView2 gives an
+// entry that an app made its label as its name, and a letter to press ("&")
+// to its own labels only.
 
-const MENU_PAGE: &str = "https://example.com/?page-menu";
 const MENU_LINK: &str = "https://example.org/?from-the-menu";
-const MENU_IMAGE: &str = "https://example.org/pixel.png?from-the-menu";
+
+/// An address of the local server that has the suite's page and its image.
+fn page_menu_url(path: &str) -> String {
+    format!("http://127.0.0.1:{}{path}", recall("menu-port"))
+}
 
 /// Puts a link, a text and an image in the page, and the keyboard on the link.
 const MENU_BODY_JS: &str = "document.body.innerHTML = '<p><a id=l href=\"https://example.org/?from-the-menu\">link</a></p>\
     <p id=t>two  words</p><img id=i tabindex=0 width=80 height=80 \
-    src=\"https://example.org/pixel.png?from-the-menu\">'; document.getElementById('l').focus()";
+    src=\"/icon.png\">'; document.getElementById('l').focus()";
 const MENU_ON_LINK_JS: &str = "getSelection().removeAllRanges(); document.getElementById('l').focus()";
 const MENU_ON_TEXT_JS: &str =
     "document.activeElement.blur(); getSelection().selectAllChildren(document.getElementById('t'))";
@@ -29654,7 +29659,7 @@ fn open_page_menu(app: &App, js: &str, label: Option<&str>) {
 /// The labels of the last menu's entries that are Taser's, in order.
 fn page_menu_labels() -> Vec<String> {
     let offered = crate::native::page_menu_probe::offered().unwrap_or_default();
-    offered.into_iter().filter(|(name, label)| name == "custom" && !label.is_empty()).map(|(_, label)| label).collect()
+    offered.into_iter().filter(|(name, label)| name == label && !label.is_empty()).map(|(_, label)| label).collect()
 }
 
 /// The menu has just these entries of Taser's, in this order.
@@ -29679,12 +29684,12 @@ fn page_menu_gate(n: u32) -> Option<Gate> {
     let asked = || Gate::app(|_| crate::native::page_menu_probe::offered().is_some());
     Some(match n {
         1260 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
-        1261 => Gate::app(|app| loaded(app, MENU_PAGE)),
+        1261 => Gate::app(|app| loaded(app, &page_menu_url("/no-icon"))),
         1262 | 1267 | 1270 => asked(),
         1263 => Gate::app(|app| page_menu_second(app, MENU_LINK)),
         1264 => Gate::app(|app| page_menu_second(app, MENU_LINK) && app.win().panes.is_some()),
         1265 => Gate::app(|app| tab_order(app).get(1).copied() == app.win().tabs.active() && idle(app)),
-        1266 => Gate::app(|app| page_menu_second(app, MENU_IMAGE)),
+        1266 => Gate::app(|app| page_menu_second(app, &page_menu_url("/icon.png"))),
         1268 | 1269 => Gate::app(page_menu_window),
         // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
         _ => return None,
@@ -29703,7 +29708,8 @@ fn page_menu_step(app: &mut App, n: u32) {
             crate::overlay::close(app);
             close_settings(app);
             close_extra_tabs(app);
-            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(MENU_PAGE.into())));
+            remember("menu-port", serve_icon_pages().map_or(0, i64::from));
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(page_menu_url("/no-icon"))));
         }
         1261 => open_page_menu(app, MENU_BODY_JS, None),
         1262 => {
@@ -29721,7 +29727,7 @@ fn page_menu_step(app: &mut App, n: u32) {
             );
             check(
                 "page-menu-of-a-link-keeps-the-engines-but-its-new-window",
-                offered.iter().any(|(name, _)| name != "custom")
+                offered.iter().any(|(name, _)| name == "copyLinkLocation")
                     && !offered.iter().any(|(name, _)| name == "openLinkInNewWindow"),
                 format!("{offered:?}"),
             );
@@ -29772,7 +29778,7 @@ fn page_menu_step(app: &mut App, n: u32) {
             check(
                 "page-menu-opens-an-image-in-a-tab-behind",
                 active == Some(first) && opened_from_first && page_menu_has(&[crate::i18n::t("page-menu.image-tab")]),
-                format!("{:?}; {}", page_menu_labels(), tab_summary(app)),
+                format!("{:?}; {}", crate::native::page_menu_probe::offered(), tab_summary(app)),
             );
             close_extra_tabs(app);
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Strip(crate::strip::StripCmd::TogglePin(first))));
@@ -29787,7 +29793,7 @@ fn page_menu_step(app: &mut App, n: u32) {
                         crate::i18n::t("page-menu.link-window"),
                         crate::i18n::t("page-menu.link-private"),
                     ]),
-                format!("{:?}", page_menu_labels()),
+                format!("{:?}", crate::native::page_menu_probe::offered()),
             );
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Strip(crate::strip::StripCmd::TogglePin(first))));
             open_page_menu(app, MENU_ON_LINK_JS, Some(crate::i18n::t("page-menu.link-private")));
