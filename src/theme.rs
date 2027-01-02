@@ -51,6 +51,13 @@ impl Rgb {
     fn luminance(self) -> f64 {
         luminance(self.linear())
     }
+
+    /// Whether white text stands out from this colour more than black does
+    /// (WCAG contrast; the better of the two is never under 4.5:1).
+    pub fn takes_light_text(self) -> bool {
+        let y = self.luminance();
+        1.05 / (y + 0.05) > (y + 0.05) / 0.05
+    }
 }
 
 impl Default for Rgb {
@@ -519,9 +526,9 @@ impl Look {
             css = both_schemes(&block(self.palette(false)), &block(self.palette(true)));
         }
         css.push_str(match self.corners {
-            Corners::Square => "input,.tile,#xb-note,.icon,.plate{border-radius:0}",
+            Corners::Square => "input,.tile,#xb-note,.icon{border-radius:0}",
             Corners::Normal => "",
-            Corners::Round => ".tile,#xb-note,.plate{border-radius:20px}",
+            Corners::Round => ".tile,#xb-note{border-radius:20px}",
         });
         css
     }
@@ -666,6 +673,16 @@ mod tests {
             let less = worst_over_a_picture(dark, percent - 1, surface, backs);
             assert!(less < 4.5, "dark {dark}: {}% would do ({less:.2})", percent - 1);
         }
+    }
+
+    /// Words with nothing behind them on a colour of the user's own.
+    #[test]
+    fn white_or_black_text_reads_on_every_colour() {
+        for colour in seeds() {
+            let text = if colour.takes_light_text() { grey(0xff) } else { grey(0x00) };
+            assert!(contrast(text, colour) >= 4.5, "{}", colour.hex());
+        }
+        assert!(grey(0x00).takes_light_text() && !grey(0xff).takes_light_text());
     }
 
     /// The same for the new tab page's see-through surfaces over a picture or

@@ -1898,11 +1898,17 @@ most 64 characters, without control characters; without one the shortcut is
 named after its site. "Back to default" resets the background, the colour,
 the wallpaper and its switch, what is shown and the rows, and keeps your
 shortcuts and the stored picture. Over a colour, a wallpaper or a picture the
-page's content sits directly on it, with the name, the clock, the search box,
-the tiles and the captions on frosted surfaces of their own: the theme's
-surface colour at 46% (light) or 66% (dark) over a blur, the least at which a
-unit test finds text at 4.5:1 and the focus outline at 3:1 over a black and a
-white pixel, the two ends of any picture. In a Windows contrast theme the
+page's content sits directly on it, with nothing behind the name, the clock,
+the captions, the tiles and the sites' icons. These words are white or black in
+both themes, with a soft edge of the other: for a colour whichever has the
+higher contrast, which is never under 4.5:1; for a picture the same by its main
+colour; for each wallpaper a fixed choice. On a picture with light and dark
+parts some of them can be harder to read. A tile is tinted while the pointer or
+the keyboard is on it. The search box and a private window's note keep a
+frosted surface of their own: the theme's surface colour at 46% (light) or 66%
+(dark) over a blur, the least at which a unit test finds text at 4.5:1 and the
+focus outline at 3:1 over a black and a white pixel, the two ends of any
+picture. In a Windows contrast theme the
 wallpaper and the picture are not shown. A private window's page
 follows the same look and records nothing of its own. The settings are the
 normal profile's there too: a shortcut or a picture added from a private
@@ -2017,7 +2023,7 @@ and it is there from the first paint at the next start. An error page that is
 already shown keeps its colors until it is loaded again. Web pages are not
 touched. A new tab page background of your own (a colour, a wallpaper or a
 picture, see "The new tab page's look") stays in place of the theme's; the
-frosted surfaces on it then take the theme's surface colour, and the corner
+frosted search box on it then takes the theme's surface colour, and the corner
 choice reaches them too. The colors are worked out in Rust (`src/theme.rs`); pages get them as
 a style sheet (`theme.css`) or a constructed one, never as inline style.
 
