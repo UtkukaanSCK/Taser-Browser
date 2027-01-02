@@ -16,6 +16,7 @@ use crate::menu::MenuCmd;
 use crate::overlay::OverlayCmd;
 use crate::page_tools::{PageCmd, PageKey};
 use crate::policy::LaunchCmd;
+use crate::reading_list::ReadingCmd;
 use crate::site_info::SiteCmd;
 use crate::strip::{StripCmd, TabKey};
 use crate::tab_groups::GroupCmd;
@@ -60,6 +61,8 @@ pub enum UiCommand {
     Overlay(OverlayCmd),
     /// The star, the editor and the list (see `bookmarks`).
     Bookmark(BookmarkCmd),
+    /// The reading list's panel and the tab menu's item (see `reading_list`).
+    Reading(ReadingCmd),
     /// The main menu (see `menu`).
     Menu(MenuCmd),
     /// The answer to "open another application?" (see `policy`).
@@ -129,6 +132,7 @@ impl UiCommand {
             (n, a) if GroupCmd::NAMES.contains(&n) => Self::Group(GroupCmd::parse(n, a)?),
             (n, a) if SpaceCmd::NAMES.contains(&n) => Self::Space(SpaceCmd::parse(n, a)?),
             (n, a) if BookmarkCmd::NAMES.contains(&n) => Self::Bookmark(BookmarkCmd::parse(n, a)?),
+            (n, a) if ReadingCmd::NAMES.contains(&n) => Self::Reading(ReadingCmd::parse(n, a)?),
             (n, a) if MenuCmd::NAMES.contains(&n) => Self::Menu(MenuCmd::parse(n, a)?),
             ("launch-open" | "launch-cancel" | "launch-press", None) => Self::Launch(LaunchCmd::parse(name)?),
             ("ask-shown" | "ask-close" | "ask-close-never" | "ask-cancel", None) => {

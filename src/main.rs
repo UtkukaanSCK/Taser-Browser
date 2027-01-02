@@ -54,6 +54,7 @@ mod privacy;
 mod private;
 mod quit;
 mod reader;
+mod reading_list;
 mod screenshot;
 mod search;
 #[cfg(feature = "selftest")]
@@ -336,6 +337,7 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
     // Nothing read yet: that waits until the UI is up (see `history`).
     app.history = history::History::new(dir);
     app.bookmarks = bookmarks::Bookmarks::new(dir);
+    app.reading = reading_list::ReadingList::new(dir);
     app.icons = siteicons::SiteIcons::new(dir);
     app.containers = containers::Containers::open(dir);
     app.extensions = extensions::Extensions::open(dir);

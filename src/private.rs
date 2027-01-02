@@ -18,7 +18,8 @@
 //!   "Clear browsing data" is not offered there (it is the normal profile's);
 //!   the window is left out of
 //!   `session.json` and `window.json` (`session`). A bookmark added there is
-//!   the user's own choice and is kept (`bookmarks.json`).
+//!   the user's own choice and is kept (`bookmarks.json`), and so is a page put on
+//!   the reading list; that one of those is opened there is not.
 //! - **Other windows.** `App::content_view`, which stands for the default
 //!   profile in settings, extensions, clearing at exit and the Web Store, never
 //!   returns a private view (`App::private_view` reaches the private profile

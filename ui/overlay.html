@@ -9,6 +9,7 @@
 <script src="/js/i18n.js" defer></script>
 <script src="/js/bookmarks.js" defer></script>
 <script src="/js/overlay.js" defer></script>
+<script src="/js/reading.js" defer></script>
 <script src="/js/menu.js" defer></script>
 <script src="/js/spaces.js" defer></script>
 <script src="/js/extask.js" defer></script>
@@ -122,7 +123,28 @@
   <button type="button" role="menuitem" data-action="d" class="mi">{{common.delete}}</button>
 </section>
 
-<!-- Main menu (menu.js, src/menu.rs). Sized in menu.rs (264 x 676, or 708 with
+<!-- The reading list (reading.js, src/reading_list.rs): the unread pages, then
+     the read ones, in one scroll area. -->
+<section id="reading" role="dialog" aria-labelledby="r-title" class="flex h-full flex-col" hidden>
+  <header class="panel-head">
+    <h1 id="r-title" tabindex="-1" class="panel-title outline-none">{{reading.title}}</h1>
+    <button id="r-add" type="button" class="btn btn-secondary ml-auto">{{reading.add}}</button>
+  </header>
+  <div id="r-scroll" class="min-h-0 flex-1 overflow-y-auto">
+    <div id="r-unread" class="py-1">
+      <h2 id="r-unread-title" class="px-4 py-1 text-[12px] font-semibold text-muted">{{reading.unread}}</h2>
+      <ul id="r-unread-list" aria-labelledby="r-unread-title"></ul>
+    </div>
+    <div id="r-read" class="py-1">
+      <h2 id="r-read-title" class="px-4 py-1 text-[12px] font-semibold text-muted">{{reading.read}}</h2>
+      <ul id="r-read-list" aria-labelledby="r-read-title"></ul>
+    </div>
+  </div>
+  <p id="r-empty" class="flex-1 px-4 py-10 text-center leading-snug text-muted" hidden>{{reading.empty}}</p>
+  <p id="r-status" role="status" class="px-4 py-2.5 leading-snug text-danger empty:hidden"></p>
+</section>
+
+<!-- Main menu (menu.js, src/menu.rs). Sized in menu.rs (264 x 708, or 740 with
      the update row): 32px rows, a 36px zoom row, two separators. The zoom row
      is one stop for ↑/↓: ←/→ zoom, Enter resets; the − and + buttons are for
      the mouse. The update row is first and there only while Rust knows of a
@@ -150,6 +172,7 @@
   <button id="m-home" type="button" role="menuitem" data-item="home" data-stop class="mi" hidden>{{menu.home}}</button>
   <button type="button" role="menuitem" data-item="history" data-stop class="mi">{{menu.history}}<kbd data-shortcut="history">Ctrl+H</kbd></button>
   <button type="button" role="menuitem" data-item="bookmarks" data-stop class="mi">{{menu.bookmarks}}<kbd data-shortcut="bookmarks">Ctrl+Shift+O</kbd></button>
+  <button type="button" role="menuitem" aria-haspopup="dialog" data-item="reading-list" data-stop class="mi">{{reading.title}}</button>
   <button type="button" role="menuitem" data-item="downloads" data-stop class="mi">{{menu.downloads}}<kbd data-shortcut="downloads">Ctrl+J</kbd></button>
   <button type="button" role="menuitem" data-item="customize" data-stop class="mi">{{menu.customize}}</button>
   <button type="button" role="menuitem" data-item="settings" data-stop class="mi">{{menu.settings}}</button>
@@ -183,6 +206,7 @@
   <button id="t-mute" type="button" role="menuitem" class="mi">{{strip.tab-mute}}</button>
   <button id="t-reload" type="button" role="menuitem" class="mi">{{strip.reload}}</button>
   <button id="t-duplicate" type="button" role="menuitem" class="mi">{{menu.tab-duplicate}}</button>
+  <button id="t-read" type="button" role="menuitem" class="mi">{{menu.tab-read}}</button>
   <button id="t-split" type="button" role="menuitem" class="mi">{{menu.tab-split}}</button>
   <button id="t-separate" type="button" role="menuitem" class="mi">{{menu.tab-separate}}</button>
   <button id="t-swap" type="button" role="menuitem" class="mi">{{menu.tab-swap}}</button>

@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1791;
+const EXPECTED_CHECKS: u32 = 1801;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1303;
+const FINAL_STEP: u32 = 1318;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -134,7 +134,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "workspaces", first: 1260, last: 1276, needs_overlay: true, checks: 18 },
     Suite { name: "page-menu", first: 1277, last: 1287, needs_overlay: false, checks: 11 },
     Suite { name: "tab-release", first: 1288, last: 1291, needs_overlay: false, checks: 3 },
-    Suite { name: "hung-page", first: 1292, last: 1303, needs_overlay: false, checks: 10 },
+    Suite { name: "hung-page", first: 1292, last: 1302, needs_overlay: false, checks: 8 },
+    Suite { name: "reading-list", first: 1303, last: 1318, needs_overlay: true, checks: 12 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -253,6 +254,7 @@ pub fn prepare_profile(profile: Option<&std::path::Path>) {
         "update.json",
         "containers.json",
         "bookmark-folders.json",
+        crate::reading_list::FILE,
         crate::newtab_picture::FILE_NAME,
     ] {
         for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".corrupt", ".bak.corrupt"] {
@@ -1676,7 +1678,22 @@ const DELAYS: &[u64] = &[
     500, // 1300 check both pages; to the window it opened (gate: loaded again)
     300, // 1301 check that one is marked as crashed; Ctrl+R (gate: in front)
     500, // 1302 check it is back (gate: loaded again)
-    900, // 1303 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 1303 a page, alone (gate: one window, idle)
+    300, // 1304 its tab's menu (gate: loaded, with its title)
+    300, // 1305 "Add to reading list" (gate: the menu up)
+    300, // 1306 check it is on the list; a link in the page, that link's menu (gate: the message up)
+    300, // 1307 check the link is on it too; the main menu (gate: two on the list)
+    300, // 1308 "Reading list" (gate: the menu up)
+    300, // 1309 check the panel; mark the page in front as read (gate: drawn)
+    300, // 1310 check it moved down; open the other one (gate: drawn again)
+    300, // 1311 check it is read, here and in the file; the panel again (gate: its page loaded)
+    300, // 1312 remove the second row (gate: drawn)
+    300, // 1313 check it is gone, here and in the file; "Add this page" (gate: one row left)
+    300, // 1314 check the page is unread again; a private window (gate: drawn again)
+    300, // 1315 the panel in it (gate: its strip up, idle)
+    300, // 1316 open the page from it (gate: drawn there)
+    300, // 1317 check it is still unread; close that window; a second tab (gate: the page loaded there)
+    900, // 1318 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4391,6 +4408,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| page_menu_gate(n))
                 .or_else(|| tab_release_gate(n))
                 .or_else(|| hung_page_gate(n))
+                .or_else(|| reading_list_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
@@ -12489,6 +12507,7 @@ fn run(app: &mut App, n: u32) {
         1277..=1287 => page_menu_step(app, n),
         1288..=1291 => tab_release_step(app, n),
         1292..=1302 => hung_page_step(app, n),
+        1303..=1317 => reading_list_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -29321,7 +29340,6 @@ fn hung_page_gate(n: u32) -> Option<Gate> {
         1301 => Gate::app(|app| app.win().tabs.active() == Some(recalled_tab("hung-b")) && answered()),
         1302 => Gate::app(|app| loaded(app, HUNG_B) && !app.policy.is_crashed(recalled_tab("hung-b")) && answered())
             .and(in_page(|| "document.readyState".to_string(), |r| r == "complete")),
-        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
         _ => return None,
     })
 }
@@ -29395,10 +29413,201 @@ fn hung_page_step(app: &mut App, n: u32) {
             let sc = press(app, vk::R, CTRL);
             check("page-that-hung-with-it-takes-the-reload-keys", sc == Some(Shortcut::Reload), format!("{sc:?}"));
         }
-        // The finale closes the two tabs.
         1302 => page_eval(app, "page-that-hung-with-it-is-back", "location.href", |r| {
             check("page-that-hung-with-it-is-back", r.contains("hung=b"), &r);
         }),
+        _ => {}
+    }
+}
+
+// ---- The reading list (suite `reading-list`) ----
+
+const READ_A: &str = "https://example.com/?read-a";
+const READ_B: &str = "https://example.org/?read-b";
+/// Both pages' own title.
+const READ_TITLE: &str = "Example Domain";
+
+/// Puts a link in the page, its text on two lines, and the keyboard on it.
+const READ_LINK_JS: &str = "document.body.innerHTML = '<a id=l href=\"https://example.org/?read-b\">For<br>later</a>'; \
+    document.getElementById('l').focus()";
+
+/// The reading list's panel: the titles and addresses of its two parts' rows,
+/// which button has the focus, and whether the page in front can be added.
+const READ_PANEL_JS: &str = "(() => { const el = (id) => document.getElementById(id), \
+    rows = (id) => el(id).closest('[hidden]') ? '' : [...el(id).querySelectorAll('[data-ctl=open]')].map((b) => \
+        b.querySelector('span.truncate').textContent + '@' + b.title).join('|'); \
+    return 'up=' + !el('reading').hidden + ';unread=' + rows('r-unread-list') + ';read=' + rows('r-read-list') \
+    + ';focus=' + (document.activeElement.dataset.ctl || '') + ';add=' + !el('r-add').disabled \
+    + ';said=' + el('r-status').textContent; })()";
+
+/// The list as it is now and as its file has it, once written, each page as
+/// its address and "read" or "unread".
+fn reading_lists(app: &App) -> [Vec<String>; 2] {
+    let named = |list: &crate::reading_list::ReadingList| {
+        let row = |(url, _, read): (&str, &str, bool)| format!("{url} {}", if read { "read" } else { "unread" });
+        list.listed().into_iter().map(row).collect()
+    };
+    crate::store::flush(Duration::from_secs(2));
+    let path = app.persist.paths().map(|(s, _)| s).unwrap_or_default();
+    let saved = path.parent().map(crate::reading_list::ReadingList::saved_in).unwrap_or_default();
+    [named(&app.reading), named(&saved)]
+}
+
+fn reading_list_gate(n: u32) -> Option<Gate> {
+    let panel = |ok: fn(&str) -> bool| {
+        Gate::app(|app| overlay_shows(app, Mode::Reading) && answered())
+            .and(in_overlay(|| READ_PANEL_JS.to_string(), ok))
+    };
+    Some(match n {
+        1303 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        1304 => Gate::app(|app| {
+            loaded(app, READ_A) && tab_of(app, WinId::FIRST).is_some_and(|t| t.title == READ_TITLE) && answered()
+        }),
+        1305 => Gate::app(|app| tab_menu_up(app, "read-tab") && answered()),
+        1306 => Gate::app(|app| overlay_closed(app) && app.win().fullscreen.notice_up() && answered()),
+        1307 => Gate::app(|app| app.reading.listed().len() == 2 && answered()),
+        1308 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
+        1309 => panel(|r| field(r, "up") == "true" && field(r, "focus") == "open"),
+        1310 => panel(|r| !field(r, "read").is_empty()),
+        1311 => Gate::app(|app| overlay_closed(app) && loaded(app, READ_B) && answered()),
+        1312 => panel(|r| field(r, "unread").is_empty() && field(r, "read").contains('|')),
+        1313 => panel(|r| field(r, "unread").is_empty() && !field(r, "read").contains('|')),
+        1314 => panel(|r| !field(r, "unread").is_empty()),
+        1315 => Gate::app(|app| {
+            let tab = private_window(app).and_then(|id| tab_of(app, id));
+            private_ready(app) && tab.is_some_and(|t| !t.loading) && answered()
+        }),
+        1316 => Gate::app(|app| private_window(app).is_some_and(|id| overlay_of(app, id, Mode::Reading)) && answered())
+            .and(Script {
+                view: private_overlay_view,
+                js: || READ_PANEL_JS.to_string(),
+                ok: |r| !field(r, "unread").is_empty(),
+            }),
+        1317 => Gate::app(|app| {
+            let tab = private_window(app).and_then(|id| tab_of(app, id));
+            tab.is_some_and(|t| t.url == READ_B && !t.loading) && answered()
+        }),
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+fn reading_list_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    let (a, b) = (|read: &str| format!("{READ_A} {read}"), |read: &str| format!("{READ_B} {read}"));
+    match n {
+        1303 => {
+            crate::overlay::close(app);
+            app.foreground = None;
+            close_settings(app);
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(READ_A.into())));
+            remember("read-tab", app.win().tabs.active().map_or(-1, i64::from));
+        }
+        1304 => tab_context_menu(app, recalled_tab("read-tab")),
+        1305 => {
+            let item = "`shown=${!document.getElementById('t-read').hidden}`";
+            overlay_eval(app, "reading-a-tabs-menu-offers-it", item, |r| {
+                check("reading-a-tabs-menu-offers-it", field(&r, "shown") == "true", &r);
+            });
+            overlay_click(app, "#t-read");
+        }
+        1306 => {
+            let list = app.reading.listed();
+            let good = list == [(READ_A, READ_TITLE, false)];
+            check("reading-a-tabs-menu-adds-its-page", good, format!("{list:?}"));
+            open_page_menu(app, READ_LINK_JS, Some(crate::i18n::t("page-menu.link-read")));
+        }
+        1307 => {
+            let list = app.reading.listed();
+            let good = list == [(READ_B, "For later", false), (READ_A, READ_TITLE, false)];
+            check(
+                "reading-a-links-menu-adds-it-with-its-text",
+                good && app.win().tabs.len() == 1 && app.wins.len() == 1,
+                format!("{list:?}; {}", tab_summary(app)),
+            );
+            ui_js(app, "document.getElementById('menu-btn').click()");
+        }
+        1308 => overlay_click(app, "[data-item=reading-list]"),
+        1309 => {
+            overlay_eval(app, "reading-the-panel-lists-the-last-added-first", READ_PANEL_JS, |r| {
+                let want = format!("For later@{READ_B}|{READ_TITLE}@{READ_A}");
+                let rows = field(&r, "unread") == want && field(&r, "read").is_empty();
+                // The page in front is on the list already.
+                check("reading-the-panel-lists-the-last-added-first", rows && field(&r, "add") == "false", &r);
+            });
+            overlay_js(
+                app,
+                "(() => { const b = document.querySelectorAll('#r-scroll [data-ctl=mark]')[1]; b.focus(); b.click(); })()",
+            );
+        }
+        1310 => {
+            overlay_eval(app, "reading-a-page-marked-as-read-goes-to-the-read-ones", READ_PANEL_JS, |r| {
+                let rows = field(&r, "unread") == format!("For later@{READ_B}")
+                    && field(&r, "read") == format!("{READ_TITLE}@{READ_A}");
+                let can_add = field(&r, "add") == "true";
+                check(
+                    "reading-a-page-marked-as-read-goes-to-the-read-ones",
+                    rows && can_add && field(&r, "focus") == "mark",
+                    &r,
+                );
+            });
+            overlay_click(app, "#r-unread-list [data-ctl=open]");
+        }
+        1311 => {
+            let lists = reading_lists(app);
+            let want = [b("read"), a("read")];
+            check(
+                "reading-a-page-opened-from-it-is-read",
+                lists[0] == want && app.win().tabs.len() == 1,
+                format!("{lists:?}; {}", tab_summary(app)),
+            );
+            check("reading-the-list-is-kept-in-its-file", lists[1] == want, format!("{lists:?}"));
+            crate::reading_list::open(app);
+        }
+        1312 => overlay_js(
+            app,
+            // The first press asks, the second removes.
+            "(() => { const b = document.querySelectorAll('#r-read-list [data-ctl=remove]')[1]; b.click(); b.click(); })()",
+        ),
+        1313 => {
+            let lists = reading_lists(app);
+            check("reading-a-row-is-removed", lists.iter().all(|l| *l == [b("read")]), format!("{lists:?}"));
+            overlay_click(app, "#r-add");
+        }
+        1314 => {
+            let list = app.reading.listed();
+            let good = list == [(READ_B, READ_TITLE, false)];
+            check("reading-the-panel-adds-the-page-in-front-as-unread", good, format!("{list:?}"));
+            crate::overlay::close(app);
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::PrivateWindow));
+        }
+        1315 => {
+            if let Some(private) = private_window(app) {
+                app.wins.select(private);
+                crate::reading_list::open(app);
+                app.wins.select(WinId::FIRST);
+            }
+        }
+        1316 => {
+            if let Some(v) = private_overlay_view(app) {
+                let _ = v.evaluate_script("document.querySelector('#r-unread-list [data-ctl=open]').click()");
+            }
+        }
+        1317 => {
+            let lists = reading_lists(app);
+            check(
+                "reading-a-page-opened-in-a-private-window-stays-unread",
+                lists.iter().all(|l| *l == [b("unread")]),
+                format!("{lists:?}"),
+            );
+            if let Some(private) = private_window(app) {
+                app.close_window(private);
+            }
+            app.wins.select(WinId::FIRST);
+            // The finale closes two tabs.
+            app.add_tab(READ_A, crate::tabs::Placement::End);
+        }
         _ => {}
     }
 }
@@ -30253,6 +30462,7 @@ fn page_menu_step(app: &mut App, n: u32) {
                     crate::i18n::t("page-menu.link-split"),
                     crate::i18n::t("page-menu.link-window"),
                     crate::i18n::t("page-menu.link-private"),
+                    crate::i18n::t("page-menu.link-read"),
                 ]),
                 format!("{offered:?}"),
             );
@@ -30323,6 +30533,7 @@ fn page_menu_step(app: &mut App, n: u32) {
                         crate::i18n::t("page-menu.link-tab"),
                         crate::i18n::t("page-menu.link-window"),
                         crate::i18n::t("page-menu.link-private"),
+                        crate::i18n::t("page-menu.link-read"),
                     ]),
                 format!("{:?}", crate::native::page_menu_probe::offered()),
             );
@@ -30495,6 +30706,7 @@ mod tests {
                 "bookmarks-drag",
                 "split-view",
                 "workspaces",
+                "reading-list",
             ]
         );
     }
@@ -30563,8 +30775,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("hung-page,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1292..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("reading-list,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1303..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

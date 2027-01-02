@@ -5,6 +5,12 @@ version's section into its GitHub release.
 
 ## [Unreleased]
 
+### Added
+
+- A reading list, kept on this computer: add the page you are on from the list,
+  a tab from its menu, or a link from the page's menu without opening it. It is
+  in the menu, with the unread pages first; opening one marks it as read.
+
 ### Changed
 
 - Over a color, a wallpaper or a picture, the new tab page no longer puts boxes

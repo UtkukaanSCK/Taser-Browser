@@ -28,6 +28,8 @@ const MAX_SHOWN: usize = 32;
 #[derive(Debug, Default)]
 pub struct Target {
     pub link: Option<String>,
+    /// The link's text, where it has one.
+    pub link_text: Option<String>,
     /// The address of the image, if it is one.
     pub image: Option<String>,
     /// The selected text, unless it is in a text box.
@@ -53,6 +55,8 @@ pub enum Action {
     PrivateWindow,
     /// A new tab at the right of the page.
     Split,
+    /// Nothing opens: the link goes on the reading list (`reading_list`).
+    Read,
     /// The image, in a new tab behind the page.
     Image,
     /// A search, in a new tab in front.
@@ -65,6 +69,8 @@ pub struct Entry {
     pub label: String,
     pub action: Action,
     pub url: String,
+    /// The link's text, for `Action::Read`; empty for the others.
+    pub text: String,
 }
 
 thread_local! {
@@ -101,7 +107,9 @@ pub fn entries(target: &Target, place: Place) -> Vec<Entry> {
 fn entries_with(target: &Target, place: Place, pinned: bool, search: &Search) -> Vec<Entry> {
     let mut out = Vec::new();
     if let Some(url) = target.link.as_deref().filter(|u| is_tab_url(u)) {
-        let mut add = |label: &str, action| out.push(Entry { label: label.to_string(), action, url: url.to_string() });
+        let mut add = |label: &str, action| {
+            out.push(Entry { label: label.to_string(), action, url: url.to_string(), text: String::new() });
+        };
         add(i18n::t("page-menu.link-tab"), Action::Tab);
         if !pinned {
             add(i18n::t("page-menu.link-split"), Action::Split);
@@ -113,16 +121,29 @@ fn entries_with(target: &Target, place: Place, pinned: bool, search: &Search) ->
         if !place.private {
             add(i18n::t("page-menu.link-private"), Action::PrivateWindow);
         }
+        out.push(Entry {
+            label: i18n::t("page-menu.link-read").to_string(),
+            action: Action::Read,
+            url: url.to_string(),
+            text: one_line(target.link_text.as_deref().unwrap_or_default()),
+        });
     }
     if let Some(url) = target.image.as_deref().filter(|u| is_tab_url(u)) {
         out.push(Entry {
             label: i18n::t("page-menu.image-tab").to_string(),
             action: Action::Image,
             url: url.to_string(),
+            text: String::new(),
         });
     }
     out.extend(target.selection.as_deref().and_then(|text| search_entry(text, search)));
     out
+}
+
+/// A page's text as one line, without what is not seen or reorders it.
+fn one_line(text: &str) -> String {
+    let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    words.chars().filter(|&c| !c.is_control() && !crate::extensions::is_bidi_control(c)).collect()
 }
 
 /// The search for `selection`; None for one that is empty or too long. The
@@ -132,13 +153,17 @@ fn search_entry(selection: &str, search: &Search) -> Option<Entry> {
     if selection.len() > MAX_SEARCH {
         return None;
     }
-    let words = selection.split_whitespace().collect::<Vec<_>>().join(" ");
-    let words: String = words.chars().filter(|&c| !c.is_control() && !crate::extensions::is_bidi_control(c)).collect();
+    let words = one_line(selection);
     if words.chars().all(crate::tabs::is_unseen) {
         return None;
     }
     let url = search.url(&words);
-    is_tab_url(&url).then(|| Entry { label: search_label(&words, search), action: Action::Search, url })
+    is_tab_url(&url).then(|| Entry {
+        label: search_label(&words, search),
+        action: Action::Search,
+        url,
+        text: String::new(),
+    })
 }
 
 /// What the search entry says: the engine, and the start of the words.
@@ -164,7 +189,8 @@ fn search_label(words: &str, search: &Search) -> String {
 
 /// An entry was chosen in the menu of tab `id`, which is in the current
 /// window.
-pub fn on_choice(app: &mut App, id: TabId, action: Action, url: String) {
+pub fn on_choice(app: &mut App, id: TabId, entry: Entry) {
+    let Entry { action, url, text, .. } = entry;
     let Some(container) = app.win().tabs.get(id).map(|t| t.container) else { return };
     if !is_tab_url(&url) {
         return;
@@ -191,6 +217,7 @@ pub fn on_choice(app: &mut App, id: TabId, action: Action, url: String) {
                 app.split_with(new);
             }
         }
+        Action::Read => crate::reading_list::add_link(app, &url, &text),
         Action::Window | Action::PrivateWindow => {
             let private = action == Action::PrivateWindow || app.win().private;
             if !app.request_window(NewWindow { private, url: Some(url), ..NewWindow::default() }) {
@@ -240,10 +267,18 @@ mod tests {
     fn a_link_opens_where_its_tab_allows() {
         use Action::*;
         let a = link("https://example.com/");
-        assert_eq!(actions(&a, PLACE, false), [Tab, Split, Window, PrivateWindow]);
-        assert_eq!(actions(&a, PLACE, true), [Tab, Window, PrivateWindow]);
-        assert_eq!(actions(&a, Place { private: true, ..PLACE }, false), [Tab, Split, Window]);
-        assert_eq!(actions(&a, Place { contained: true, ..PLACE }, false), [Tab, Split, PrivateWindow]);
+        assert_eq!(actions(&a, PLACE, false), [Tab, Split, Window, PrivateWindow, Read]);
+        assert_eq!(actions(&a, PLACE, true), [Tab, Window, PrivateWindow, Read]);
+        assert_eq!(actions(&a, Place { private: true, ..PLACE }, false), [Tab, Split, Window, Read]);
+        assert_eq!(actions(&a, Place { contained: true, ..PLACE }, false), [Tab, Split, PrivateWindow, Read]);
+    }
+
+    #[test]
+    fn a_link_for_later_keeps_its_text_as_one_line() {
+        let target = Target { link_text: Some(" Two\r\n\twords\u{202e} ".into()), ..link("https://example.com/") };
+        let entries = entries_with(&target, PLACE, false, &search());
+        let of = |action| entries.iter().find(|e| e.action == action).map(|e| e.text.as_str());
+        assert_eq!((of(Action::Read), of(Action::Tab)), (Some("Two words"), Some("")));
     }
 
     #[test]
