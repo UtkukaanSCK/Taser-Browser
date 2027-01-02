@@ -463,7 +463,13 @@ hostile:
 The start of the address box shows the connection of the page on screen: a lock
 for https, "Not secure" for http, "Certificate error" for a host whose
 certificate failed in this run, and "Page crashed" with a reload button for a
-crashed tab (the tab itself stays empty). Every state has its own icon or text,
+crashed tab (the tab itself stays empty). A page that does not answer a click
+or a key for some seconds gets "Page not responding" and the same button; the
+mark goes by itself if the page answers again. Reloading such a page ends its
+renderer first, as a page whose script never lets go cannot be loaded again
+otherwise. Pages that share the renderer (usually a page and the windows it
+opened) stop responding together, and the others are then marked "Page
+crashed", to be reloaded where they are; what was typed in them is lost. Every state has its own icon or text,
 never colour alone, and is read out by screen readers when it changes. After
 more than 64 hosts with certificate errors in one run, no https page counts as
 secure until the next start; the indicator then says "Certificates are not trusted" (told once, not in a dialog).

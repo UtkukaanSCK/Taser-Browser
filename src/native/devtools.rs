@@ -7,6 +7,7 @@
 //!
 //! Self-test checks: `pip-shortcut-puts-the-video-in-picture-in-picture`,
 //! `leaving-page-fullscreen-lends-no-gesture`,
+//! `hung-page-is-back-after-a-reload`,
 //! `ext-popup-measured-without-a-gesture`.
 
 use serde_json::{Value, json};
@@ -19,6 +20,13 @@ use wry::WebView;
 /// `DevTools::call`).
 pub fn run_without_gesture(view: &WebView, js: &str, done: impl FnOnce(Option<Value>) + 'static) {
     devtools(view).run_without_gesture(js, done);
+}
+
+/// Ends the renderer of `view`'s page, one that hangs too: the engine does
+/// that off the thread the page keeps busy. Every page that shares the
+/// renderer goes with it. WebView2 then reports the renderer's exit.
+pub fn end_page(view: &WebView) {
+    devtools(view).call("Page.crash", "{}", |_| {});
 }
 
 impl DevTools {

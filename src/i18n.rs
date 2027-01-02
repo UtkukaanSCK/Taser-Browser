@@ -698,6 +698,7 @@ mod tests {
         // `site_info::every_text_has_its_key` checks that each is a key.
         const KEY_ELSEWHERE: &[(&str, &str)] = &[
             ("src/site_info.rs", "CONN_CRASHED"),
+            ("src/site_info.rs", "CONN_HUNG"),
             ("src/site_info.rs", "CONN_SECURE"),
             ("src/site_info.rs", "CONN_INSECURE"),
             ("src/site_info.rs", "CONN_CERT"),

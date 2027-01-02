@@ -1917,6 +1917,10 @@ impl App {
                     crate::full_page::forget_view(self, id, Some(crate::full_page::Target::Page));
                 }
                 crate::policy::on_page_failed(self, id, failure);
+                // The user reloaded a page that hung (`reload_tab`).
+                if failure == Failure::RendererExited && self.policy.take_reloading(id) {
+                    self.reload_tab(id);
+                }
             }
             // The page under the reader view is not what failed.
             (_, Origin::Reader(id)) => crate::reader::on_failed(self, id),
@@ -2618,7 +2622,10 @@ impl App {
         {
             crate::sleep::wake(tab, view);
         }
+        let hangs = self.policy.reload_ends_page(id);
         match self.view(id) {
+            // `on_process_failed` loads it again once its renderer has gone.
+            Some(v) if hangs => native::end_page(v),
             Some(v) => {
                 let _ = v.reload();
             }
@@ -2631,6 +2638,9 @@ impl App {
     /// as by `reload_active`: WebView2 asks one for neither.
     fn reload_active_past_cache(&mut self) {
         let Some(id) = self.win().tabs.active() else { return };
+        if self.policy.is_hung(id) {
+            return self.reload_tab(id);
+        }
         crate::reader::close(self, id);
         match self.view(id) {
             Some(v) => native::devtools(v).call("Page.reload", r#"{"ignoreCache":true}"#, |reply| {

@@ -86,6 +86,7 @@ pub const CONN_SECURE: &str = "site.conn.secure";
 pub const CONN_INSECURE: &str = "site.conn.insecure";
 pub const CONN_CERT: &str = "site.conn.cert";
 pub const CONN_CRASHED: &str = "site.conn.crashed";
+pub const CONN_HUNG: &str = "site.conn.hung";
 
 /// The keys of the footer's messages.
 pub const SAID_SAVED: &str = "site.said.saved";
@@ -292,6 +293,9 @@ fn connection(app: &App) -> &'static str {
     let Some(t) = app.win().tabs.active().and_then(|id| app.win().tabs.get(id)) else { return "" };
     if app.policy.is_crashed(t.id) {
         return i18n::t(CONN_CRASHED);
+    }
+    if app.policy.is_hung(t.id) {
+        return i18n::t(CONN_HUNG);
     }
     match app.policy.indicator(t.id, &t.url, &t.page_url) {
         Security::Secure => i18n::t(CONN_SECURE),
@@ -516,7 +520,7 @@ mod tests {
 
     #[test]
     fn every_text_has_its_key() {
-        let keys = [CONN_SECURE, CONN_INSECURE, CONN_CERT, CONN_CRASHED];
+        let keys = [CONN_SECURE, CONN_INSECURE, CONN_CERT, CONN_CRASHED, CONN_HUNG];
         let said = [SAID_SAVED, SAID_SAVE_FAILED, SAID_LIST_FAILED, SAID_CLEARING, SAID_CLEARED, SAID_CLEAR_FAILED];
         let names = KINDS.iter().chain(OTHER_KINDS.iter()).map(|k| k.name);
         for key in keys.into_iter().chain(said).chain(names) {
