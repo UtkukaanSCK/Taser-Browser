@@ -544,7 +544,9 @@ impl MenuView {
             self.right,
         ];
         let pair_items = if self.split { 2 } else { 0 };
-        1 + pair_items + offered.into_iter().filter(|&on| on).count() + self.windows.len()
+        1 + pair_items
+            + offered.into_iter().filter(|&on| on).count()
+            + self.windows.len()
             + self.groups.rows()
             + self.spaces.rows()
     }

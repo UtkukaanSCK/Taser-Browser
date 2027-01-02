@@ -19,8 +19,8 @@ use crate::policy::LaunchCmd;
 use crate::site_info::SiteCmd;
 use crate::strip::{StripCmd, TabKey};
 use crate::tab_groups::GroupCmd;
-use crate::workspaces::SpaceCmd;
 use crate::tabs::TabId;
+use crate::workspaces::SpaceCmd;
 
 /// Longest address bar input accepted over IPC.
 pub const MAX_NAV_INPUT: usize = 8 * 1024;

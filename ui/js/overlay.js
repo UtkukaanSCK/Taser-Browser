@@ -448,6 +448,10 @@
       title = xbT("close-ask.group.title");
       body = xbT.plural("close-ask.group.body", tabs);
       yes = xbT("common.close");
+    } else if (data && data.kind === "space") {
+      title = xbT("close-ask.space.title");
+      body = xbT.plural("close-ask.space.body", tabs);
+      yes = xbT("common.delete");
     } else if (data && data.kind === "tabs") {
       title = xbT("close-ask.tabs.title");
       body = xbT.plural("close-ask.tabs.body", tabs);

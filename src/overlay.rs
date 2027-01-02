@@ -293,7 +293,7 @@ impl Mode {
                 | Mode::SiteInfo
                 | Mode::TabMenu
                 | Mode::GroupMenu
-            | Mode::Workspaces
+                | Mode::Workspaces
                 | Mode::Update
                 | Mode::Downloads
                 | Mode::Customize
