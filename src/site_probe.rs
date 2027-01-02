@@ -251,7 +251,10 @@ fn run(app: &mut App, p: &mut Probe) {
                 out(&format!("{} {} ms {} {said}", if took > 2500 { "SLOW" } else { "ok" }, took, p.sites[p.n]));
                 next(app, p);
             } else if since > secs(3 + 5 * u64::from(p.waited)) {
-                if p.waited == 0 {
+                if p.waited == 0 || p.waited == 5 {
+                    let _ = std::process::Command::new("powershell")
+                        .args(["-NoProfile", "-File", &var("XB_PROBE_SNAP"), &format!("{}-{}", p.n, p.waited)])
+                        .spawn();
                     out(&format!("NO ANSWER {} (hung by WebView2: {})", p.sites[p.n], app.policy.is_hung(p.tab)));
                 }
                 if let Some(v) = app.view(p.tab) {
