@@ -17,13 +17,13 @@ This page lists plans, not features: what Taser does today is in
 - [x] Importing extensions no longer turns on a VPN, a proxy or a second
       content blocker by itself; Taser says which ones are waiting.
 - [x] A quieter `taser.log` that names the version in use.
-- [ ] Taser identifies as itself, not as Microsoft Edge, where sites still
+- [x] Taser identifies as itself, not as Microsoft Edge, where sites still
       work with it (#184).
 
 ## Stage 2: work with several pages
 
-- [ ] Split view: two tabs side by side in one window.
-- [ ] Workspaces: named sets of tabs, switched from the strip.
+- [x] Split view: two tabs side by side in one window.
+- [x] Workspaces: named sets of tabs, switched from the strip.
 - [x] Drag to reorder the bookmarks bar, and drop a page or a link on it.
 - [ ] Middle steps for groups: drag a whole group; close a grouped tab and
       stay in the group.

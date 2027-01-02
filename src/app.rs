@@ -735,7 +735,7 @@ impl App {
     /// reopened at its address in `to` instead (`reopen_in`), which loses its
     /// page state.
     pub fn move_tab(&mut self, tab: TabId, to: WinId) -> bool {
-        let only = self.window_of_tab(tab).and_then(|from| self.wins.get(from)).is_none_or(|w| w.tabs.len() <= 1);
+        let only = self.window_of_tab(tab).and_then(|from| self.wins.get(from)).is_none_or(|w| w.tabs.total() <= 1);
         !only && self.transfer_tab(tab, to)
     }
 
@@ -788,6 +788,7 @@ impl App {
             self.win_mut().shown = None;
         }
         self.win_mut().to_hide.retain(|id| *id != tab);
+        self.fill();
         self.sync_visibility();
         self.win_mut().focus_pending = true;
         self.win_mut().dirty = true;
@@ -1359,6 +1360,7 @@ impl App {
         }
         if self.wins.len() == 1
             && self.win().tabs.len() == 1
+            && !self.win().tabs.has_spaces()
             && self.win().tabs.get(id).is_some()
             && !self.win().private
         {
@@ -1393,6 +1395,7 @@ impl App {
         if self.win().shown == Some(id) {
             self.win_mut().shown = None;
         }
+        self.fill();
         if self.win().tabs.is_empty() {
             // The window's last tab: the window closes, and with the last
             // window the program quits.
@@ -1405,6 +1408,21 @@ impl App {
             self.win_mut().focus_pending = true;
         }
         self.win_mut().dirty = true;
+    }
+
+    /// Gives a workspace whose last tab went a new tab, without the keyboard:
+    /// it goes only when the user deletes it, and its window with the window's
+    /// own closing. Nothing in a window without workspaces.
+    pub fn fill(&mut self) {
+        let tabs = &self.win().tabs;
+        if !tabs.is_empty() || !tabs.has_spaces() {
+            return;
+        }
+        // The list's first tab is the active one.
+        let id = self.add_tab(url::BLANK, Placement::End);
+        if let Some(t) = self.win_mut().tabs.get_mut(id) {
+            t.new_tab_page = true;
+        }
     }
 
     pub fn activate(&mut self, id: TabId) {
@@ -2137,6 +2155,7 @@ impl App {
             UiCommand::Strip(cmd) => strip::on_command(self, cmd),
             UiCommand::Side(cmd) => crate::settings::on_side_command(self, cmd),
             UiCommand::Group(cmd) => crate::tab_groups::on_command(self, cmd),
+            UiCommand::Space(cmd) => crate::workspaces::on_command(self, cmd),
             UiCommand::Page(cmd) => page_tools::on_command(self, cmd),
             UiCommand::Overlay(cmd) => crate::overlay::on_command(self, cmd),
             UiCommand::Bookmark(cmd) => crate::bookmarks::on_command(self, cmd),
@@ -2163,6 +2182,8 @@ impl App {
             Shortcut::Quit => crate::close_ask::request(self, crate::close_ask::Closing::Quit),
             Shortcut::SplitView => self.toggle_split(),
             Shortcut::OtherPane => self.focus_other_pane(),
+            Shortcut::NextSpace => crate::workspaces::step(self, 1),
+            Shortcut::PrevSpace => crate::workspaces::step(self, -1),
             Shortcut::CloseTab => {
                 if let Some(id) = self.win().tabs.active() {
                     self.close_tab(id, true);
@@ -2272,7 +2293,9 @@ impl App {
                 .get(id)
                 .filter(|_| self.win().tabs.active() == Some(id))
                 .and_then(|t| t.opener)
-                .filter(|&o| o != id && self.win().tabs.get(o).is_some());
+                .filter(|&o| o != id)
+                // (Moved to another workspace since: it is not brought back.)
+                .filter(|&o| self.win().tabs.index_of(o).is_some());
             if let Some(opener) = back_to {
                 self.win_mut().tabs.activate(opener);
                 self.win_mut().focus_pending = true;
@@ -2365,9 +2388,12 @@ impl App {
                         // The "Customize" panel is opened beside a new tab
                         // page whose blank load is still on its way; a real
                         // page closes it (`customize::keep`).
+                        // The workspaces panel is about the window, and is up
+                        // for a new one's name while its tab loads.
                         crate::overlay::Mode::Extensions
                             | crate::overlay::Mode::CloseAsk
                             | crate::overlay::Mode::Customize
+                            | crate::overlay::Mode::Workspaces
                     ) =>
             {
                 crate::overlay::dismiss(self)

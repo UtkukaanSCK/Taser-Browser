@@ -328,6 +328,8 @@ pub enum Action {
     MoveTabRight,
     SplitView,
     OtherPane,
+    NextSpace,
+    PrevSpace,
     ZoomIn,
     ZoomOut,
     ZoomReset,
@@ -370,7 +372,7 @@ macro_rules! spec {
 
 impl Action {
     /// In the order the settings page lists them.
-    pub const ALL: [Self; 43] = [
+    pub const ALL: [Self; 45] = [
         Self::NewTab,
         Self::NewWindow,
         Self::PrivateWindow,
@@ -400,6 +402,8 @@ impl Action {
         Self::MoveTabRight,
         Self::SplitView,
         Self::OtherPane,
+        Self::NextSpace,
+        Self::PrevSpace,
         Self::ZoomIn,
         Self::ZoomOut,
         Self::ZoomReset,
@@ -453,6 +457,8 @@ impl Action {
             Self::MoveTabRight => spec!("move-tab-right", [ctrl_shift(vk::NEXT)]),
             Self::SplitView => spec!("split-view"),
             Self::OtherPane => spec!("other-pane"),
+            Self::NextSpace => spec!("next-workspace"),
+            Self::PrevSpace => spec!("previous-workspace"),
             Self::ZoomIn => {
                 spec!("zoom-in", [ctrl(OEM_PLUS)], [ctrl_shift(OEM_PLUS), ctrl(ADD), ctrl_shift(ADD)])
             }
@@ -515,6 +521,8 @@ impl Action {
             Self::MoveTabRight => i18n::t("shortcuts.name.move-tab-right"),
             Self::SplitView => i18n::t("shortcuts.name.split-view"),
             Self::OtherPane => i18n::t("shortcuts.name.other-pane"),
+            Self::NextSpace => i18n::t("shortcuts.name.next-workspace"),
+            Self::PrevSpace => i18n::t("shortcuts.name.previous-workspace"),
             Self::ZoomIn => i18n::t("menu.zoom-in"),
             Self::ZoomOut => i18n::t("menu.zoom-out"),
             Self::ZoomReset => i18n::t("shortcuts.name.zoom-reset"),
@@ -564,6 +572,8 @@ impl Action {
             Self::MoveTabRight => Shortcut::Tab(TabKey::MoveRight),
             Self::SplitView => Shortcut::SplitView,
             Self::OtherPane => Shortcut::OtherPane,
+            Self::NextSpace => Shortcut::NextSpace,
+            Self::PrevSpace => Shortcut::PrevSpace,
             Self::ZoomIn => Shortcut::Page(PageKey::ZoomIn),
             Self::ZoomOut => Shortcut::Page(PageKey::ZoomOut),
             Self::ZoomReset => Shortcut::Page(PageKey::ZoomReset),

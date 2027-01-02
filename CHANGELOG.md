@@ -20,6 +20,12 @@ version's section into its GitHub release.
   pair is separated. Two shortcuts, without keys until you choose them, open
   or separate a pair and go to its other side. While the "Customize" panel is
   open, the active tab is shown alone.
+- Workspaces: named sets of tabs in one window, one in the strip at a time. Make
+  the first from "Workspaces" in the menu, or with "Move to new workspace" in a
+  tab's menu; a button at the left of the tab bar then switches between them.
+  The others' tabs stay open, and all of them come back with the last session.
+  Two shortcuts, without keys until you choose them, go to the next and the
+  previous one.
 - More on the right-click menu of a web page: open a link in a new tab behind
   the page, in split view, in a new window or in a new private window, open an
   image in a new tab, and search for the selected text with your search engine.

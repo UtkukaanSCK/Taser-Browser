@@ -17,6 +17,7 @@ use crate::tab_groups::MenuGroups;
 use crate::tabs::{Beside, GroupId, Placement, Tab, TabId, Tabs};
 use crate::top_rows::TopRows;
 use crate::url::is_tab_url;
+use crate::workspaces::MenuSpaces;
 use std::collections::VecDeque;
 
 /// How many entries (a tab, the tabs closed together, or a window)
@@ -250,11 +251,8 @@ impl Closed {
             }
             Self::Window(mut saved) => {
                 let kept = |t: &SavedTab| keep(&t.url, t.container.and_then(ContainerId::new));
-                // The shown tab stays shown; when it goes, the next one is.
-                let before = saved.tabs.iter().take(saved.active).filter(|t| kept(t)).count();
-                crate::session::retain_tabs(&mut saved.tabs, kept);
-                saved.active = before.min(saved.tabs.len().checked_sub(1)?);
-                Some(Self::Window(saved))
+                crate::session::retain_window(&mut saved, kept);
+                saved.any_tab().is_some().then_some(Self::Window(saved))
             }
         }
     }
@@ -263,7 +261,7 @@ impl Closed {
         match self {
             Self::Tabs { first, .. } => Face { title: &first.title, url: &first.url, container: first.container },
             Self::Window(saved) => {
-                let tab = saved.tabs.get(saved.active).or_else(|| saved.tabs.first());
+                let tab = saved.tabs.get(saved.active).or_else(|| saved.any_tab());
                 Face {
                     title: tab.map_or("", |t| &t.title),
                     url: tab.map_or("", |t| &t.url),
@@ -277,7 +275,7 @@ impl Closed {
     pub fn count(&self) -> usize {
         match self {
             Self::Tabs { more, .. } => 1 + more.len(),
-            Self::Window(saved) => saved.tabs.len(),
+            Self::Window(saved) => saved.all_tabs().count(),
         }
     }
 }
@@ -369,14 +367,15 @@ impl ClosedTabs {
     /// page, at most as many as a session holds). One with nothing of that is
     /// not remembered. Never to be called for a private window.
     pub fn remember_window(&mut self, tabs: &Tabs, placement: WindowState) {
-        let Session { tabs: mut saved, active, groups, .. } = Session::capture(tabs);
-        if saved.is_empty() {
+        let Session { tabs, active, groups, spaces, .. } = Session::capture(tabs);
+        let mut saved = SavedWindow { tabs, active, window: placement, groups, spaces };
+        if saved.any_tab().is_none() {
             return;
         }
-        for tab in &mut saved {
+        for tab in saved.all_tabs_mut() {
             tab.title = crate::history::clean_title(&tab.title);
         }
-        self.push_entry(Closed::Window(SavedWindow { tabs: saved, active, window: placement, groups }));
+        self.push_entry(Closed::Window(saved));
     }
 
     /// Remembers tab `id` of `tabs`, which is about to close.
@@ -526,6 +525,8 @@ struct MenuView {
     split: bool,
     /// The tab group items.
     groups: MenuGroups,
+    /// The workspace items.
+    spaces: MenuSpaces,
 }
 
 impl MenuView {
@@ -543,7 +544,11 @@ impl MenuView {
             self.right,
         ];
         let pair_items = if self.split { 2 } else { 0 };
-        1 + pair_items + offered.into_iter().filter(|&on| on).count() + self.windows.len() + self.groups.rows()
+        1 + pair_items
+            + offered.into_iter().filter(|&on| on).count()
+            + self.windows.len()
+            + self.groups.rows()
+            + self.spaces.rows()
     }
 }
 
@@ -615,13 +620,14 @@ fn open_menu(app: &mut App, id: TabId, at: MenuAt) {
         duplicable,
         // (A private tab is not moved out: the new window would be a normal
         // one, and a page does not change profile, #29.)
-        movable: tabs.len() > 1 && app.can_open_window() && !app.win().private,
+        movable: tabs.total() > 1 && app.can_open_window() && !app.win().private,
         windows: other_windows(app, tab),
         others: !tabs.beside(id, Beside::Others).is_empty(),
         right: !tabs.beside(id, Beside::After).is_empty(),
         join: can_join(tabs, id),
         split: tabs.split_of(id).is_some(),
         groups: MenuGroups::of(tabs, id),
+        spaces: MenuSpaces::of(tabs),
     };
     crate::popup::close(app, false);
     overlay::hand_over_from_strip(app, None);
@@ -731,7 +737,7 @@ pub fn on_command(app: &mut App, cmd: StripCmd) {
             // event, and the tab moves into it there.
             // (The menu offers it only below `MAX_WINDOWS` windows; a forged
             // command at the limit is refused here, and logged as Ctrl+N is.)
-            if app.win().tabs.len() > 1 && !app.request_window(NewWindow { tab: Some(id), ..NewWindow::default() }) {
+            if app.win().tabs.total() > 1 && !app.request_window(NewWindow { tab: Some(id), ..NewWindow::default() }) {
                 log!("no new window for the tab: {} are open", crate::win::MAX_WINDOWS);
             }
             app.focus_after_switch();
@@ -777,7 +783,7 @@ pub fn on_command(app: &mut App, cmd: StripCmd) {
 /// Takes the tab menu down for one of its items on tab `id`. False, and
 /// nothing changes, when the menu is not up or the window has no such tab (a
 /// forged number).
-fn leave_for_item(app: &mut App, id: TabId) -> bool {
+pub(crate) fn leave_for_item(app: &mut App, id: TabId) -> bool {
     if app.win().overlay.mode != Mode::TabMenu || app.win().tabs.get(id).is_none() {
         return false;
     }
@@ -1386,6 +1392,22 @@ mod tests {
         assert_eq!(saved.tabs.iter().map(|t| t.group).collect::<Vec<_>>(), [None, None, Some(0)]);
         assert!(saved.groups[0].collapsed);
         assert_eq!(saved.tabs.iter().map(|t| t.container).collect::<Vec<_>>(), [None, Some(2), Some(2)]);
+    }
+
+    #[test]
+    fn a_closed_window_keeps_its_workspaces_and_forgets_in_all_of_them() {
+        let (mut tabs, mut ids) = (Tabs::default(), crate::tabs::TabIds::default());
+        let [_, b] = ["https://a.test/", "https://b.test/"].map(|url| tabs.insert(ids.next(), url, Placement::End));
+        let second = tabs.add_space(&mut ids).expect("room");
+        assert!(tabs.send_to_space(b, second));
+        let mut c = ClosedTabs::default();
+        c.remember_window(&tabs, WindowState::default());
+        assert_eq!(c.newest_first().next().expect("just remembered").1.count(), 2, "of both workspaces");
+        c.forget("https://a.test/");
+        let entry = c.newest_first().next().expect("the other workspace has a tab").1;
+        assert_eq!((entry.count(), entry.face().url), (1, "https://b.test/"));
+        c.forget("https://b.test/");
+        assert_eq!(c.len(), 0);
     }
 
     #[test]

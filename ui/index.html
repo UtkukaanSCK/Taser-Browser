@@ -44,6 +44,12 @@
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8ZM3 13.5l10-11"/></svg>
       <span>{{strip.private}}</span>
     </div>
+    <!-- The shown workspace (src/workspaces.rs), while the window has some: its
+         name, and the panel that switches to another. -->
+    <button id="spaces-btn" type="button" hidden aria-haspopup="dialog" class="reach mr-1 flex h-7 max-w-36 min-w-9 items-center gap-1.5 self-center rounded-lg px-2 text-xs font-semibold hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent">
+      <svg class="size-4 shrink-0" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5h8v8h-8zM5.5 5.5v-3h8v8h-3"/></svg>
+      <span id="spaces-name" class="min-w-0 truncate"></span>
+    </button>
     <!-- Tab zone: never narrower than the scroll arrows + one tab + "+" + pr-8
          of empty drag area. Tabs that do not fit scroll inside #tablist; the
          arrows show only then (data-overflow, set by strip.js). -->

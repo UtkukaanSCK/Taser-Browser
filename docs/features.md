@@ -75,7 +75,7 @@ data" (a private window's settings have no such button).
 **Pinned tabs.** A tab's context menu (right-click, or Shift+F10 / the Menu
 key on a focused tab) has "Pin tab" (or "Unpin tab"), "Mute tab" (or "Unmute tab"; not for a restored tab nobody has shown yet,
 which has no page to mute), "Reload", "Duplicate tab", the split view items
-(see "Split view"), the tab group items,
+(see "Split view"), the tab group items, the workspace items (see "Workspaces"),
 "Move to new window" (not for a window's only tab, nor at 20 windows), one
 "Move to window: …" per other window, "Close
 tab", "Close other tabs" and "Close tabs to the right"; the main menu's "Pin tab" does the same
@@ -259,8 +259,8 @@ menu with these entries of Taser's in it, in Taser's language:
 | an image | "Open image in new tab" | the image, in a tab behind the page |
 | selected text | "Search DuckDuckGo for “…”" (or the engine chosen in the settings) | the search, in a new tab in front |
 
-- The new tabs are in the page's container and its tab group, as those a page
-  opens are.
+- The new tabs are in the page's workspace, container and tab group, as those a
+  page opens are.
 - Links and images are offered only at a web address of at most 8 KB: not
   `javascript:`, `data:` or `file:`. WebView2's "Open link in new window" is
   taken out where Taser's entries stand in for it.
@@ -426,6 +426,58 @@ dragged onto a page to split it. About the keyboard:
   is WebView2's: whether it can take an Enter meant for the active page has
   not been checked.
 
+## Workspaces
+
+Named sets of a window's tabs, one of them in the strip (or the tab column) at
+a time. A window has none until you make the first, and then looks and works
+as it always did; the first one you make puts the tabs that are there into
+"Workspace 1" and shows "Workspace 2" with a new tab.
+
+**The button and the panel.** While the window has workspaces, a button at the
+left of the tab bar carries the shown one's name. It opens a panel, as
+"Workspaces" in the main menu does (which is the way in to the first one). The
+panel lists the workspaces, each with how many tabs it has and whether one of
+them plays sound, marks the shown one, and holds its name, "New workspace" and
+"Delete this workspace". The name is kept as you type it, at most 64
+characters; an empty one shows as "Unnamed workspace". A new workspace is
+shown at once, with the keyboard in its name. ↑, ↓ and Tab go through the
+panel, Enter in the name field and Esc close it. At most 20 in a window.
+
+**Switching.** Choosing one in the panel puts its tabs in the strip, with the
+tab you last had there, its pinned tabs, groups and split view pairs. The tabs
+of the others stay open: their pages go on as any tab that is not shown does,
+with sound and downloads, and sleep as those do. The shortcut actions "Next
+workspace" and "Previous workspace" go around them in order; they have no keys
+until you choose them (see "Keyboard shortcuts"). Ctrl+Tab, Ctrl+1 to Ctrl+9
+and "Close other tabs" stay within the shown one. Choosing an open tab of
+another workspace in the address bar's suggestions ("Switch to tab") shows its
+workspace.
+
+**Moving a tab.** A tab's context menu has "Move to new workspace" (not for a
+window's only tab, nor at 20 workspaces) and one "Move to workspace: …" per
+other workspace. You stay where you are; the tab is the one shown when you go
+there. It stays pinned if it was, and leaves its group and its split view
+pair.
+
+**Closing.** Closing a workspace's last tab leaves a new tab in it, so a window
+with workspaces does not close with its last tab. "Delete this workspace"
+closes its tabs, pinned ones too, after the question of "Ask before closing
+several tabs" when there are at least two; Ctrl+Shift+T brings them back
+together, into the workspace that is shown then. When one is left, the window
+is one without workspaces again, and that one's name is gone.
+
+A tab that a page opens goes to the workspace of that page, and stays behind when
+that one is not shown.
+
+They come back with the last session, and with a closed window that is
+reopened. In the next start only the shown tab loads, as before. A private
+window can have workspaces too; like its tabs, they are not saved.
+
+Known limits, left as they are: workspaces belong to one window and cannot be
+moved to another (a tab can); their order is the order they were made in; a tab
+cannot be dragged to one; and they do not keep sign-ins apart, which is what
+containers are for.
+
 ## Sleeping tabs
 
 A tab left unused is put to sleep: WebView2 suspends its page, which keeps
@@ -495,7 +547,7 @@ has the window to itself. Known trade-offs:
 ## Session, window and single instance
 
 The open tabs (order, active tab, titles, zoom, pinned, tab groups, split view
-pairs and where their divider is) and the window's size,
+pairs and where their divider is, workspaces) and the window's size,
 position and maximized state come back on the next start. F11 fullscreen does
 not: the window reopens as it was before F11. Tab history (Back/Forward) is
 not kept either. Only the active tab loads at start (in split view, with
@@ -1286,7 +1338,7 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 
 | File | Contents | Written |
 | --- | --- | --- |
-| `session.json` | open tabs (URL, title, zoom (a whole percent from 25 to 500; missing or anything else gives the tab the default zoom), `"pinned": true` only on pinned ones; missing or not a boolean reads as unpinned, and pinned tabs are kept first; `"container"` (the id from `containers.json`) only on tabs in a container, and a tab whose id names no container is not restored; on a grouped tab `"group"`, an index into the window's `groups`; on the left tab of a split view pair `"split"`, its share of the two pages' width in thousandths, brought into 150 to 850: the tab after it is the right one, and anything but a whole number from 0, or a mark with no tab after it, on or before a pinned tab, on a tab that is already a right half, or across two groups, is no pair) and the active one, at most 500 tabs in all, with that window's `window` rect; `others`: the other windows, each `{"tabs","active","window"}` (at most 20; a malformed one is dropped, the file stays `"v": 1`); a window with tab groups also has `groups`, a list of `{"name","color","collapsed"}` (the name cut to 64 characters without control or bidirectional control characters, empty when nothing of it would be seen; an unknown colour read as grey); a tab keeps its group only if it is not pinned and the group's tabs stand together; older versions ignore both fields and load every tab | ~1.5 s after a change and at exit |
+| `session.json` | open tabs (URL, title, zoom (a whole percent from 25 to 500; missing or anything else gives the tab the default zoom), `"pinned": true` only on pinned ones; missing or not a boolean reads as unpinned, and pinned tabs are kept first; `"container"` (the id from `containers.json`) only on tabs in a container, and a tab whose id names no container is not restored; on a grouped tab `"group"`, an index into the window's `groups`; on the left tab of a split view pair `"split"`, its share of the two pages' width in thousandths, brought into 150 to 850: the tab after it is the right one, and anything but a whole number from 0, or a mark with no tab after it, on or before a pinned tab, on a tab that is already a right half, or across two groups, is no pair) and the active one, at most 500 tabs in all, with that window's `window` rect; `others`: the other windows, each `{"tabs","active","window"}` (at most 20; a malformed one is dropped, the file stays `"v": 1`); a window with tab groups also has `groups`, a list of `{"name","color","collapsed"}` (the name cut to 64 characters without control or bidirectional control characters, empty when nothing of it would be seen; an unknown colour read as grey); a tab keeps its group only if it is not pinned and the group's tabs stand together; older versions ignore both fields and load every tab; a window with workspaces also has `spaces`, `{"name","at","others"}`: the shown one's name and place, its tabs being the window's own, and the other workspaces in order, each `{"name","tabs","active","groups"}` read as a window's are (at most 20 workspaces in a window, their tabs counted in the 500; anything malformed is left out; no `spaces` is read as a window without them). Older versions open the shown workspace only, and their next save forgets the others | ~1.5 s after a change and at exit |
 | `containers.json` | `{"v":1,"next","containers":[{"id","name","color","used"}],"delete":[...]}`: the containers, in order (`name` absent on a starting one not renamed; `color` one of blue, turquoise, green, yellow, orange, red, pink, purple; `used`: it may hold data), and the ids of deleted ones whose data is still to be deleted; at most 12 containers, names of at most 32 characters, 8 ids to delete, file at most 16 KiB. A container's profile is named `xbc-<id>` | on each change |
 | `running.json` | the running Taser's process id (`pid`) and program path (`exe`), by which another copy of Taser finds it; file at most 128 KiB | at start; left behind at exit |
 | `window.json` | normal rect (physical px), maximized, of the window used last (older versions read only this) | same |

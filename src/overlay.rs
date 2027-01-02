@@ -219,6 +219,8 @@ pub enum Mode {
     TabMenu,
     /// The menu of a tab group's chip in the strip (see `tab_groups`).
     GroupMenu,
+    /// The workspaces panel (see `workspaces`).
+    Workspaces,
     /// The update page (see `update::page`).
     Update,
     /// The downloads page (see `downloads`).
@@ -242,6 +244,7 @@ impl Mode {
             | Mode::SiteInfo
             | Mode::TabMenu
             | Mode::GroupMenu
+            | Mode::Workspaces
             | Mode::Update
             | Mode::Downloads
             | Mode::Customize => false,
@@ -267,6 +270,7 @@ impl Mode {
             | Mode::SiteInfo
             | Mode::TabMenu
             | Mode::GroupMenu
+            | Mode::Workspaces
             | Mode::Update
             | Mode::Downloads => false,
         }
@@ -289,6 +293,7 @@ impl Mode {
                 | Mode::SiteInfo
                 | Mode::TabMenu
                 | Mode::GroupMenu
+                | Mode::Workspaces
                 | Mode::Update
                 | Mode::Downloads
                 | Mode::Customize
@@ -314,6 +319,8 @@ pub enum Opener {
     Bar,
     /// The "Customize" button, beside the new tab page's address.
     Customize,
+    /// The workspace button: its panel (`workspaces`).
+    Workspaces,
 }
 
 impl Opener {
@@ -328,6 +335,7 @@ impl Opener {
             Self::Forward => "forward",
             Self::Bar => "bar",
             Self::Customize => "customize",
+            Self::Workspaces => "workspaces",
         }
     }
 }
@@ -1520,6 +1528,7 @@ pub fn refresh(app: &mut App) {
         | Mode::SiteInfo
         | Mode::TabMenu
         | Mode::GroupMenu
+        | Mode::Workspaces
         | Mode::Update
         // The downloads page is redrawn by `downloads` itself on every change,
         // the panel with the settings it shows (`customize::render`).
@@ -1576,6 +1585,7 @@ mod tests {
             Mode::SiteInfo,
             Mode::TabMenu,
             Mode::GroupMenu,
+            Mode::Workspaces,
             Mode::Update,
             Mode::Downloads,
             Mode::Customize,
