@@ -9,7 +9,8 @@
 //! An answer of any other shape than expected changes nothing at all: a
 //! half-changed identity would contradict itself.
 //!
-//! `native::identity` puts this on the webviews.
+//! `native::identity` puts this on the webviews, and keeps the engine's answer
+//! for the next start ([`Kept`]).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -108,6 +109,39 @@ struct Brand {
 struct Override<'a> {
     user_agent: &'a str,
     user_agent_metadata: &'a Metadata,
+}
+
+/// The engine's last usable answer and the engine it came from
+/// (`engine.json`), so that a start need not wait for the same answer again.
+/// Read back, it goes through `Identity::from_engine` as the engine's own
+/// does.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Kept {
+    /// Everything the answer depends on: another text, and it is asked anew.
+    engine: String,
+    reply: Value,
+}
+
+impl crate::store::Stored for Kept {
+    const NAME: &'static str = "engine.json";
+    const MAX_BYTES: u64 = 16 * 1024;
+
+    /// Nothing to cut: an answer that is not as expected is not used.
+    fn sanitize(&mut self) {}
+}
+
+impl Kept {
+    pub fn new(engine: &str, reply: Value) -> Self {
+        Self { engine: engine.to_owned(), reply }
+    }
+
+    /// The identity, if the answer is that of `engine` and still usable.
+    pub fn identity(self, engine: &str) -> Option<Identity> {
+        if self.engine != engine {
+            return None;
+        }
+        Identity::from_engine(self.reply).ok()
+    }
 }
 
 impl Identity {
@@ -308,6 +342,19 @@ mod tests {
                 },
             })
         );
+    }
+
+    #[test]
+    fn a_kept_answer_serves_the_engine_it_came_from_only() {
+        let text = serde_json::to_string(&Kept::new("159.0.4402.78 26100", engine())).expect("JSON");
+        let read = || serde_json::from_str::<Kept>(&text).expect("the same shape");
+        assert_eq!(read().identity("159.0.4402.78 26100"), Identity::from_engine(engine()).ok());
+        assert_eq!(read().identity("160.0.4490.12 26100"), None, "another runtime");
+        assert_eq!(read().identity("159.0.4402.78 26200"), None, "another Windows");
+        assert_eq!(Kept::default().identity(""), None, "no file");
+        let mut edited = engine();
+        edited["userAgent"] = json!("Something else\r\nX-Header: 1");
+        assert_eq!(Kept::new("x", edited).identity("x"), None, "checked as the engine's own answer is");
     }
 
     #[test]

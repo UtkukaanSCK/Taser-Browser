@@ -281,6 +281,9 @@ pub enum PageEvent {
     /// The profile's permission settings (`None`: unreadable), read before
     /// the tab is put to sleep (`sleep::checked`).
     SleepCheck(Option<Vec<native::PermissionSetting>>),
+    /// A long-asleep page's answer: how far down it is scrolled, or None if
+    /// it must stay (`tab_release`).
+    ReleaseCheck(Option<u32>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -339,6 +342,10 @@ pub struct App {
     /// the setting's minutes (see `sleep`).
     #[cfg(feature = "selftest")]
     pub sleep_after_override: Option<std::time::Duration>,
+    /// Self-test only: how long a tab sleeps before its page is closed, in
+    /// place of `tab_release`'s hour.
+    #[cfg(feature = "selftest")]
+    pub release_after_override: Option<std::time::Duration>,
     /// The tab last kept awake because its site may notify.
     #[cfg(feature = "selftest")]
     pub kept_to_notify: Option<TabId>,
@@ -519,6 +526,8 @@ impl App {
             new_windows: Vec::new(),
             #[cfg(feature = "selftest")]
             sleep_after_override: None,
+            #[cfg(feature = "selftest")]
+            release_after_override: None,
             #[cfg(feature = "selftest")]
             kept_to_notify: None,
             #[cfg(feature = "selftest")]
@@ -1650,6 +1659,7 @@ impl App {
         crate::downloads::tick(self);
         // After the windows: the views that were left behind are hidden now.
         crate::sleep::tick(self, std::time::Instant::now());
+        crate::tab_release::tick(self, std::time::Instant::now());
         // However the load got merged (`HistoryLoaded`, or a flush that
         // polled first), a list or suggestions shown meanwhile lacked the file.
         let history_merged = self.history.take_merged();
@@ -2378,6 +2388,9 @@ impl App {
             PageEvent::SleepCheck(list) => {
                 return crate::sleep::checked(self, id, list.as_deref(), Instant::now());
             }
+            PageEvent::ReleaseCheck(scroll) => {
+                return crate::tab_release::answered(self, id, scroll, Instant::now());
+            }
             // (Not the Extensions page: it is about the browser, not this
             // page, and its own removal loads pages, see `ext_ui::close_pages`.)
             PageEvent::Loading(true)
@@ -2415,6 +2428,7 @@ impl App {
             if !sent {
                 self.untint(id);
             }
+            crate::tab_release::loaded(self, id);
         }
         // A tab that left its blank page has white back by now; if the answer
         // above never came (its renderer died), it gets it here, late.
@@ -2436,7 +2450,8 @@ impl App {
             | PageEvent::Visited { .. }
             | PageEvent::PermissionAsked
             | PageEvent::SleepRefused
-            | PageEvent::SleepCheck(_) => {}
+            | PageEvent::SleepCheck(_)
+            | PageEvent::ReleaseCheck(_) => {}
             PageEvent::Audio { playing, muted } => {
                 tab.audible = playing;
                 tab.muted = muted;

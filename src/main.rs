@@ -69,6 +69,7 @@ mod split_view;
 mod store;
 mod strip;
 mod tab_groups;
+mod tab_release;
 mod tabs;
 #[cfg(feature = "selftest")]
 mod testhosts;

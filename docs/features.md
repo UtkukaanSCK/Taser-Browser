@@ -503,6 +503,21 @@ a Web Lock or an IndexedDB transaction
 ([Edge's sleeping tabs FAQ](https://techcommunity.microsoft.com/t5/articles/sleeping-tabs-faq/m-p/1705434)
 lists them); such a tab is asked again after the same time.
 
+Windows still keeps all of a sleeping page's memory, most of it outside the
+RAM. Once a tab has slept for an hour its page is closed, if nothing in it is
+lost by that, and its memory is free. The tab stays in the strip with its
+title and icon; selecting it loads its address again and scrolls to where the
+page was. A page is closed only if the user has not clicked or typed in it
+since it loaded, it was not opened by another page that it is still linked to,
+it has nothing to go back or forward to, and the tab is not pinned, muted, in
+the reader view, in a container or in a private window. The last page of the
+normal profile also stays. Any other page sleeps on. With the sleeping set to
+"Never" no page is closed.
+
+- To be asked whether it was used, the page is woken for a moment.
+- A closed page is loaded anew, so it can show something newer than it did, and
+  what its own scripts had changed since it loaded is gone. Opening it needs a
+  connection.
 - The tab strip does not mark a sleeping tab.
 - An upload a page runs from its own script, or a file it gathers that way
   before saving it, is not seen: after the time asleep in the background it
@@ -1343,6 +1358,7 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | `running.json` | the running Taser's process id (`pid`) and program path (`exe`), by which another copy of Taser finds it; file at most 128 KiB | at start; left behind at exit |
 | `window.json` | normal rect (physical px), maximized, of the window used last (older versions read only this) | same |
 | `history.jsonl` | one `{"u","t","ts"}` line per visit; past 50,000 visits compacted to 40,000; at most the last 16 MiB read | appended at most every 2 s and at exit |
+| `engine.json` | `{"v":1,"engine","reply"}`: what the engine last said it is (`reply`: its user agent, brands, versions, platform and processor; [privacy-and-security.md](privacy-and-security.md)) and what the answer depends on (`engine`: WebView2's version, Windows' build number, the processor); at most 16 KiB | when the engine was asked |
 | `site-icons.json` | `{"v":1,"icons":[{"site","png"}]}`, oldest first: the icon of a site (host with its port, `www.` dropped) as base64 PNG, for the new tab page's tiles. At most 300 sites, each icon at most 16 KiB of PNG (checked by its signature and header when read), file at most 4 MiB: when they do not all fit the most recently seen sites stay. An entry that is not fit is dropped and the rest is read. Never written for a private window | 2 s after a new site's icon, and at exit (a known icon seen again only moves in the order, written with the next change and at exit; a known site whose icon changes again, as a page with a badge does, is kept in memory and written at most once a minute, with the next write or at exit); on a background thread; emptied by "Delete all history", "Clear browsing data" and clearing history at quit, which also delete its `.bak` and `.corrupt` copies |
 | `bookmarks.json` | `{"v":1,"items":[{"url","title","added","folder"}]}`; `folder` (a list of names, outermost first, at most 16 of up to 128 characters, 512 in all) only for a bookmark in a folder; at most 10,000 items, file at most 4 MiB | on each change |
 | `bookmark-folders.json` | `{"v":1,"folders":[["name","name inside it"]],"order":[{"f":"name"},{"u":"address"}]}`. `folders`: folder paths, outermost name first, kept so a folder outlives its last bookmark; the same limits as a bookmark's `folder`; at most 1,000 paths. `order`: the bookmarks bar as arranged, top-level folders (`f`) and bookmarks (`u`), at most 100, left out until the bar is arranged; it places items and never adds or removes one. File at most 4 MiB. An entry that is not fit is dropped and the rest is read | on each change |
