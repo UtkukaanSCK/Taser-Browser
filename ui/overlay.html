@@ -10,6 +10,7 @@
 <script src="/js/bookmarks.js" defer></script>
 <script src="/js/overlay.js" defer></script>
 <script src="/js/menu.js" defer></script>
+<script src="/js/spaces.js" defer></script>
 <script src="/js/extask.js" defer></script>
 <script src="/js/extensions.js" defer></script>
 <script src="/js/site.js" defer></script>
@@ -121,7 +122,7 @@
   <button type="button" role="menuitem" data-action="d" class="mi">{{common.delete}}</button>
 </section>
 
-<!-- Main menu (menu.js, src/menu.rs). Sized in menu.rs (264 x 612, or 644 with
+<!-- Main menu (menu.js, src/menu.rs). Sized in menu.rs (264 x 676, or 708 with
      the update row): 32px rows, a 36px zoom row, two separators. The zoom row
      is one stop for ↑/↓: ←/→ zoom, Enter resets; the − and + buttons are for
      the mouse. The update row is first and there only while Rust knows of a
@@ -130,6 +131,7 @@
   <button id="m-update" type="button" role="menuitem" data-item="update" data-stop class="mi font-semibold" hidden></button>
   <button type="button" role="menuitem" data-item="new-tab" data-stop class="mi">{{menu.new-tab}}<kbd data-shortcut="new-tab">Ctrl+T</kbd></button>
   <button id="m-containers" type="button" role="menuitem" aria-haspopup="menu" data-item="containers" data-stop class="mi">{{menu.containers}}</button>
+  <button type="button" role="menuitem" aria-haspopup="dialog" data-item="workspaces" data-stop class="mi">{{workspace.title}}</button>
   <button type="button" role="menuitem" data-item="new-window" data-stop class="mi">{{menu.new-window}}<kbd data-shortcut="new-window">Ctrl+N</kbd></button>
   <button type="button" role="menuitem" data-item="new-private-window" data-stop class="mi">{{menu.new-private-window}}<kbd data-shortcut="private-window">Ctrl+Shift+N</kbd></button>
   <button id="m-pin" type="button" role="menuitem" data-item="pin-tab" data-stop class="mi">{{menu.pin}}</button>
@@ -174,8 +176,8 @@
 <!-- A tab's context menu (menu.js, src/strip.rs). Sized in strip.rs: 232px
      wide, 32px rows; an item that would do nothing is hidden: a pinned tab has
      no close item (it is unpinned first) and no group items, a window's only
-     tab no move and no "close other tabs". The window's other tab groups are a
-     row each, built by menu.js. -->
+     tab no move and no "close other tabs". The window's other tab groups and
+     workspaces and the other windows are a row each, built by menu.js. -->
 <section id="tab-menu" role="menu" aria-label="{{menu.tab}}" class="h-full overflow-y-auto py-1" hidden>
   <button id="t-pin" type="button" role="menuitem" class="mi">{{menu.pin}}</button>
   <button id="t-mute" type="button" role="menuitem" class="mi">{{strip.tab-mute}}</button>
@@ -189,6 +191,8 @@
   <button id="t-group-remove" type="button" role="menuitem" class="mi">{{menu.tab-remove-group}}</button>
   <button id="t-window" type="button" role="menuitem" class="mi">{{menu.tab-move-window}}</button>
   <div id="t-window-add" role="none"></div>
+  <button id="t-space-new" type="button" role="menuitem" class="mi">{{menu.tab-new-workspace}}</button>
+  <div id="t-space-add" role="none"></div>
   <button id="t-close" type="button" role="menuitem" class="mi">{{menu.tab-close}}<kbd data-shortcut="close-tab">Ctrl+W</kbd></button>
   <button id="t-close-others" type="button" role="menuitem" class="mi">{{menu.tab-close-others}}</button>
   <button id="t-close-right" type="button" role="menuitem" class="mi">{{menu.tab-close-right}}</button>
@@ -214,6 +218,19 @@
   <button id="g-new" type="button" class="mi">{{group.new-tab}}</button>
   <button id="g-ungroup" type="button" class="mi">{{group.ungroup}}</button>
   <button id="g-close" type="button" class="mi">{{group.close}}</button>
+</section>
+
+<!-- Workspaces (spaces.js, src/workspaces.rs). Sized there in rows of the tab
+     menu: one per workspace and three more, which are the name field and the
+     two buttons, or the note and "New workspace" in a window without any. -->
+<section id="spaces" role="dialog" aria-label="{{workspace.title}}" aria-describedby="w-note" class="h-full overflow-y-auto py-1" hidden>
+  <div id="w-list"></div>
+  <p id="w-note" class="h-16 px-3 py-2 text-xs leading-4 text-muted" hidden>{{workspace.note}}</p>
+  <div id="w-name-row" class="flex h-8 items-center px-2" hidden>
+    <input id="w-name" type="text" maxlength="64" spellcheck="false" autocomplete="off" aria-label="{{workspace.name}}" placeholder="{{workspace.name}}" class="field w-full">
+  </div>
+  <button id="w-new" type="button" class="mi">{{workspace.new}}</button>
+  <button id="w-delete" type="button" class="mi" hidden>{{workspace.delete}}</button>
 </section>
 
 <!-- Extensions (extensions.js, src/ext_ui.rs). Rust sends the rows; each

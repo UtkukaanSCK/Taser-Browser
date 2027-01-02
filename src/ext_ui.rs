@@ -630,10 +630,7 @@ fn close_pages(app: &mut App, id: &str) {
 
 fn close_pages_here(app: &mut App, id: &str) {
     let of = |t: &crate::tabs::Tab| extension_id_of(&t.url) == Some(id) || extension_id_of(&t.page_url) == Some(id);
-    let tabs: Vec<_> = (0..app.win().tabs.len())
-        .filter_map(|i| app.win().tabs.nth(i))
-        .filter(|t| app.win().tabs.get(*t).is_some_and(of))
-        .collect();
+    let tabs: Vec<_> = app.win().tabs.iter().filter(|t| of(t)).map(|t| t.id).collect();
     let active = app.win().tabs.active();
     for t in tabs {
         if Some(t) != active {

@@ -7,11 +7,13 @@ use crate::url::display_url;
 use std::time::{Duration, Instant};
 
 mod groups;
+mod spaces;
 mod split;
 #[cfg(test)]
 pub use groups::MAX_GROUP_NAME;
 pub use groups::is_unseen;
 pub use groups::{GroupColor, GroupId, GroupName, TabGroup};
+pub use spaces::{MAX_SPACES, Space, SpaceId};
 pub use split::{Ratio, Split};
 
 /// Most open tabs the address bar offers to switch to.
@@ -266,6 +268,10 @@ pub struct Tabs {
     groups: Vec<TabGroup>,
     /// The pairs shown side by side (see `split`).
     splits: Vec<Split>,
+    /// The workspaces (see `spaces`), none or at least two. Everything above
+    /// is the strip of the one at `shown`; the others hold their own.
+    spaces: Vec<Space>,
+    shown: usize,
 }
 
 /// Where a new tab goes in the strip.
@@ -296,10 +302,18 @@ impl Tabs {
         Self::default()
     }
 
+    /// How many tabs the strip has (those of the shown workspace).
     pub fn len(&self) -> usize {
         self.tabs.len()
     }
 
+    /// How many tabs all the workspaces have together.
+    pub fn total(&self) -> usize {
+        self.iter().count()
+    }
+
+    /// The strip has no tab. In a window with workspaces that never lasts
+    /// (`App::fill`).
     pub fn is_empty(&self) -> bool {
         self.tabs.is_empty()
     }
@@ -308,17 +322,23 @@ impl Tabs {
         self.active
     }
 
-    /// Every tab, in strip order.
+    /// Every tab of every workspace: the strip's in order, then the others'.
     pub fn iter(&self) -> impl Iterator<Item = &Tab> {
-        self.tabs.iter()
+        self.tabs.iter().chain(self.resting())
     }
 
+    /// A tab of any workspace, as every lookup by id alone: a page out of
+    /// sight still reports to its tab. What goes by strip position knows the
+    /// strip's only.
     pub fn get(&self, id: TabId) -> Option<&Tab> {
-        self.tabs.iter().find(|t| t.id == id)
+        self.iter().find(|t| t.id == id)
     }
 
     pub fn get_mut(&mut self, id: TabId) -> Option<&mut Tab> {
-        self.tabs.iter_mut().find(|t| t.id == id)
+        match self.index_of(id) {
+            Some(i) => self.tabs.get_mut(i),
+            None => self.resting_mut().find(|t| t.id == id),
+        }
     }
 
     /// The tab showing the settings page, if there is one.
@@ -326,9 +346,9 @@ impl Tabs {
         self.settings_tabs().next()
     }
 
-    /// Every tab showing the settings page, in strip order.
+    /// Every tab showing the settings page, in `iter`'s order.
     pub fn settings_tabs(&self) -> impl Iterator<Item = TabId> + '_ {
-        self.tabs.iter().filter(|t| t.settings_section().is_some()).map(|t| t.id)
+        self.iter().filter(|t| t.settings_section().is_some()).map(|t| t.id)
     }
 
     /// Moves settings tab `id` to `section`. False for a tab that is not one.
@@ -353,14 +373,18 @@ impl Tabs {
 
     /// Gives every settings tab `title` (the language changed).
     pub fn retitle_settings(&mut self, title: &str) {
-        for t in self.tabs.iter_mut().filter(|t| t.settings_section().is_some()) {
+        let settings = |t: &&mut Tab| t.settings_section().is_some();
+        for t in self.tabs.iter_mut().filter(settings) {
+            t.title = title.to_string();
+        }
+        for t in self.resting_mut().filter(settings) {
             t.title = title.to_string();
         }
     }
 
-    /// Every tab, in strip order.
+    /// Every tab, in `iter`'s order.
     pub fn ids(&self) -> impl Iterator<Item = TabId> + '_ {
-        self.tabs.iter().map(|t| t.id)
+        self.iter().map(|t| t.id)
     }
 
     /// Position of tab `id` in the strip.
@@ -374,8 +398,13 @@ impl Tabs {
     }
 
     /// Adds a tab under `id` (from `TabIds::next`) and returns it. Does not
-    /// activate it.
+    /// activate it. One a page opened goes to that page's workspace.
     pub fn insert(&mut self, id: TabId, url: &str, placement: Placement) -> TabId {
+        if let Placement::OpenedBy(opener) = placement
+            && let Some(strip) = self.resting_strip_of(opener)
+        {
+            return strip.insert(id, url, placement);
+        }
         let tab = Tab {
             id,
             url: url.to_string(),
@@ -443,7 +472,7 @@ impl Tabs {
     /// page) is never offered. Addresses are matched and shown as
     /// `shown_address` gives them; of two tabs on the same one, the first.
     pub fn matching(&self, text: &str, limit: usize) -> Vec<TabMatch> {
-        let open = OpenTabs::new(&self.tabs, self.active);
+        let open = OpenTabs::new(self.iter(), self.active);
         let found = history::rank(text, &[&open], history::now_secs(), limit);
         found
             .into_iter()
@@ -454,9 +483,10 @@ impl Tabs {
             .collect()
     }
 
-    /// Makes `id` the active tab. Returns false if no such tab.
+    /// Makes `id` the active tab, and its workspace the shown one. Returns
+    /// false if no such tab.
     pub fn activate(&mut self, id: TabId) -> bool {
-        if self.index_of(id).is_none() {
+        if self.index_of(id).is_none() && !self.show_space_of(id) {
             return false;
         }
         self.commit_walk();
@@ -519,6 +549,9 @@ impl Tabs {
     /// for another window's list (`adopt`). Like `close`, another tab becomes
     /// active if it was. A pair it was in comes apart.
     pub fn take(&mut self, id: TabId) -> Option<Tab> {
+        if let Some(strip) = self.resting_strip_of(id) {
+            return strip.take(id);
+        }
         let i = self.index_of(id)?;
         self.commit_walk();
         let partner = self.partner(id);
@@ -550,7 +583,7 @@ impl Tabs {
     /// leaves its group behind. False, and nothing changes, if a tab with that
     /// id is here already.
     pub fn adopt(&mut self, mut tab: Tab) -> bool {
-        if self.index_of(tab.id).is_some() {
+        if self.get(tab.id).is_some() {
             return false;
         }
         // This window's strip has not had the icon yet (even a strip that is
@@ -783,6 +816,10 @@ impl Tabs {
         if !self.groups.is_empty() {
             s.push(']');
         }
+        if let Some(space) = self.space_shown() {
+            s.push_str(",\"space\":");
+            push_json_str(&mut s, &space.shown_name());
+        }
         s.push('}');
         s
     }
@@ -851,10 +888,9 @@ struct OpenTabs<'a> {
 }
 
 impl<'a> OpenTabs<'a> {
-    fn new(tabs: &'a [Tab], skip: Option<TabId>) -> Self {
+    fn new(tabs: impl Iterator<Item = &'a Tab>, skip: Option<TabId>) -> Self {
         let mut seen = std::collections::HashSet::new();
         let offers = tabs
-            .iter()
             .take(MAX_TABS_SEARCHED)
             .filter(|t| Some(t.id) != skip && history::recordable(&t.url))
             .filter_map(|t| {

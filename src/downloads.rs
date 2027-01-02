@@ -1092,7 +1092,7 @@ fn close_retry_tabs(app: &mut App, ended: &[u64]) {
         let was = app.wins.current_id();
         if app.wins.select(win)
             && app.win().tabs.get(tab).is_some_and(|t| list::same_address(&t.url, &uri) || t.url == crate::url::BLANK)
-            && app.win().tabs.len() > 1
+            && app.win().tabs.total() > 1
         {
             app.close_tab(tab, false);
         }

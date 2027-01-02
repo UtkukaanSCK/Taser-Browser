@@ -183,6 +183,8 @@ or Alt, Shift+F10, the Menu key and the mouse combinations cannot be changed.
 | Ctrl+Shift+PgUp / Ctrl+Shift+PgDn | move the active tab left / right |
 | (none until you choose keys) | split view: a new tab beside this one, or the two apart |
 | (none until you choose keys) | go to the other side of split view |
+| (none until you choose keys) | next workspace |
+| (none until you choose keys) | previous workspace |
 | Ctrl+L / Alt+D / F6 | focus the address bar |
 | Ctrl+K / Ctrl+E | search: the address bar with "? ", and what you type after it is searched for, even if it looks like an address |
 | Alt+Enter (in the address bar) | open the address or search in a new tab |
