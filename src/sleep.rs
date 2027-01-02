@@ -165,6 +165,9 @@ pub fn refused(tab: &mut Tab, now: Instant) {
 impl App {
     /// How long a tab is unused before it sleeps; None: tabs do not sleep.
     pub fn sleep_after(&self) -> Option<std::time::Duration> {
+        if let Some(ms) = std::env::var("XB_PROBE_SLEEP").ok().and_then(|s| s.parse().ok()) {
+            return Some(std::time::Duration::from_millis(ms));
+        }
         #[cfg(feature = "selftest")]
         if let Some(after) = self.sleep_after_override {
             // The self-test cannot wait minutes; "off" still means off.

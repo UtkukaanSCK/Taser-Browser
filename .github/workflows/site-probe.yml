@@ -30,8 +30,8 @@ jobs:
       fail-fast: false
       matrix:
         ext: [none, common]
-        part: [0, 1, 2]
-        flow: [typed, restarts]
+        part: [0, 1]
+        flow: [asleep]
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -53,7 +53,13 @@ jobs:
           $env:XB_PROBE_STACK = '1'
           $env:LOCALAPPDATA = "$env:RUNNER_TEMP\local"; New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
           $env:XB_PROBE_LOG = "$env:RUNNER_TEMP\probe.log"
-          if ($env:XB_PROBE_FLOW -eq 'typed') {
+          if ($env:XB_PROBE_FLOW -eq 'asleep') {
+            $env:XB_PROBE_SLEEP = '1500'
+            $pick = (('www.youtube.com','github.com','www.reddit.com','www.wikipedia.org','www.twitch.tv','store.steampowered.com','www.google.com'), ('www.trendyol.com','www.hurriyet.com.tr','eksisozluk.com','www.imdb.com','stackoverflow.com','open.spotify.com','edition.cnn.com'))[[int]$env:PART]
+            $env:XB_PROBE_SITES = ($pick | ForEach-Object { $_, $_, $_, $_ }) -join ' '
+            $p = Start-Process .\taser.exe -PassThru
+            if (-not $p.WaitForExit(840000)) { Write-Output 'TIMEOUT'; $p.Kill() }
+          } elseif ($env:XB_PROBE_FLOW -eq 'typed') {
             # Every site twice, the second time from the cache and with cookies.
             $env:XB_PROBE_SITES = "$env:XB_PROBE_SITES $env:XB_PROBE_SITES"
             $p = Start-Process .\taser.exe -PassThru

@@ -149,6 +149,19 @@ fn run(app: &mut App, p: &mut Probe) {
                 return;
             };
             let url = if site.contains("://") { site } else { format!("https://{site}/") };
+            // The list holds each site several times: the tabs before it, on the
+            // same site, are asleep by then.
+            if var("XB_PROBE_FLOW") == "asleep" && !p.tabs.is_empty() && since < secs(5) {
+                if app.win().tabs.active() == Some(p.tab) {
+                    app.handle(UserEvent::Ui(crate::win::WinId::FIRST, crate::commands::UiCommand::NewTab));
+                    p.at = Some(now);
+                }
+                return;
+            }
+            if var("XB_PROBE_FLOW") == "asleep" {
+                let rest: Vec<_> = app.win().tabs.iter().map(|t| format!("{:?}", t.rest)).collect();
+                out(&format!("tabs: {}", rest.join(", ").chars().take(200).collect::<String>()));
+            }
             if var("XB_PROBE_FLOW") == "typed" {
                 if p.n % 4 != 3 || p.tabs.is_empty() {
                     app.handle(UserEvent::Ui(crate::win::WinId::FIRST, crate::commands::UiCommand::NewTab));
