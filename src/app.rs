@@ -1927,7 +1927,10 @@ impl App {
                 let opener_gone = native::take_refuse_next_window();
                 #[cfg(not(feature = "selftest"))]
                 let opener_gone = false;
-                if !opener_gone && self.win().tabs.get(opener).is_some() && crate::url::is_tab_url(&url) {
+                // An empty window is of use only to the page that fills it: one
+                // that could not be held opens no tab.
+                let may_open = crate::url::is_tab_url(&url) || (url == url::BLANK && window.is_some());
+                if !opener_gone && self.win().tabs.get(opener).is_some() && may_open {
                     // In the opener's container: its page stays in its session.
                     let container = self.win().tabs.get(opener).and_then(|t| t.container);
                     // Only the page in front may bring a tab to the front:

@@ -551,10 +551,16 @@ page's window would send is not allowed to reach the site as the page wrote it,
 so the page gets `null` and the cleaned address opens as a tab with no link to
 the page. Known limits: the
 window features of a pop-up (size, position, no toolbar) are not used; it opens
-as a tab, not as a small window. And a page that opens an empty window
-(`window.open('')`) and sends it to an address afterwards, as some sign-in and
-payment libraries do to avoid a pop-up blocker, gets `null`: a refused
-address can arrive as `about:blank` too, so an empty window cannot be let through.
+as a tab, not as a small window.
+
+A page may also open an empty window (`window.open('')` or `about:blank`) on a
+click or key press and send it to an address afterwards, as some sign-in and
+payment libraries do to avoid a pop-up blocker. Until then it is a blank tab with
+an empty address bar, not a new tab page, and the page that opened it can write
+into it. The address it is sent to is checked as a link clicked in any tab is:
+HTTPS-only and tracking parameters apply when it loads, and `file:` is refused.
+It stays linked to its page also when one of those changes the address.
+An empty window that cannot be linked to its page opens no tab.
 
 **Private window.** Ctrl+Shift+N (or "New private window" in the menu) opens a
 window whose pages are kept in memory only. It is marked three ways, none of
