@@ -2374,9 +2374,12 @@ impl App {
                         // The "Customize" panel is opened beside a new tab
                         // page whose blank load is still on its way; a real
                         // page closes it (`customize::keep`).
+                        // The workspaces panel is about the window, and is up
+                        // for a new one's name while its tab loads.
                         crate::overlay::Mode::Extensions
                             | crate::overlay::Mode::CloseAsk
                             | crate::overlay::Mode::Customize
+                            | crate::overlay::Mode::Workspaces
                     ) =>
             {
                 crate::overlay::dismiss(self)
