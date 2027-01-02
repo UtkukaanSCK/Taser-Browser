@@ -13,6 +13,9 @@ version's section into its GitHub release.
 
 - Closing the tab you are on in a group goes to another tab of that group while
   it has one.
+- Over a color, a wallpaper or a picture, the new tab page no longer puts boxes
+  behind its name, clock, captions and shortcuts, nor discs behind the sites'
+  icons. The words are white or black, whichever stands out.
 
 ## [0.7.0] - 2027-01-02
 

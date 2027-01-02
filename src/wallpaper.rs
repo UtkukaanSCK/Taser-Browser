@@ -114,6 +114,22 @@ impl Wallpaper {
         }
     }
 
+    /// Whether what the new tab page writes on it is white, not black: chosen
+    /// by looking at each behind the page, where the small labels are first.
+    pub fn light_text(self) -> bool {
+        match self {
+            Self::Dunes | Self::Peaks | Self::Blossom | Self::Paper => false,
+            Self::Aurora
+            | Self::Waves
+            | Self::Night
+            | Self::Sunset
+            | Self::Forest
+            | Self::Ocean
+            | Self::Neon
+            | Self::Mono => true,
+        }
+    }
+
     pub fn svg(self) -> &'static str {
         match self {
             Self::Aurora => include_str!("../assets/wallpapers/aurora.svg"),
