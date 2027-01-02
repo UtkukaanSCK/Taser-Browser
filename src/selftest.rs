@@ -26084,7 +26084,10 @@ const NT_PAGE_JS: &str = "(() => { const g = (id) => document.getElementById(id)
       'jpeg=' + src.startsWith('data:image/jpeg;base64,'), \
       'width=' + (b && !b.hidden && b.complete ? b.naturalWidth : 0), \
       'name=' + shown(m && m.querySelector('h1')), 'search=' + shown(g('xb-search')), \
-      'sites=' + shown(g('xb-sites')), 'marks=' + document.querySelectorAll('#xb-marks a.tile').length].join(';'); })()";
+      'sites=' + shown(g('xb-sites')), 'marks=' + document.querySelectorAll('#xb-marks a.tile').length, \
+      'bare=' + (!!a && [m.querySelector('h1'), c, a, a.querySelector('.label'), ...m.querySelectorAll('.icon.pic')] \
+        .every((e) => bg(e) === 'rgba(0, 0, 0, 0)' || e.matches('a:hover'))), \
+      'words=' + (a ? getComputedStyle(a.querySelector('.label')).color : '')].join(';'); })()";
 
 /// The made-up picture the suite picks: wider than the kept copy may be.
 const NT_SOURCE: &str = "xb-selftest-newtab-source.jpg";
@@ -26193,6 +26196,8 @@ fn newtab_look_step(app: &mut App, n: u32) {
                         && field(&r, "label") == "Ornek"
                         && field(&r, "body") == "rgb(16, 32, 48)"
                         && field(&r, "frost") == "blur(16px)"
+                        && field(&r, "bare") == "true"
+                        && field(&r, "words") == "rgb(255, 255, 255)"
                         && field(&r, "img") == "false"
                         && field(&r, "sites") == "true",
                     &r,
@@ -26213,6 +26218,7 @@ fn newtab_look_step(app: &mut App, n: u32) {
                     field(&r, "jpeg") == "true"
                         && field(&r, "width") == "2560"
                         && field(&r, "over") == "true"
+                        && field(&r, "bare") == "true"
                         && field(&r, "frost") == "blur(16px)",
                     &r,
                 );
