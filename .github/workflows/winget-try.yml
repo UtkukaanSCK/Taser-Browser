@@ -1,25 +1,44 @@
-# Throwaway: tries the winget manifests on a clean runner. Never merged.
+# Throwaway: finds where a quiet install hangs. Never merged.
 name: winget try
 on: push
 permissions: {contents: read}
 jobs:
   try:
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix: {how: [direct, winget]}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {persist-credentials: false}
       - shell: pwsh
         run: |
-          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
-          winget --version
-          winget settings --enable LocalManifestFiles
-          winget validate --manifest m; "validate: $LASTEXITCODE"
-          winget install --manifest m --silent --accept-package-agreements --accept-source-agreements --disable-interactivity; "install: $LASTEXITCODE"
-          Get-ItemProperty $key -ErrorAction SilentlyContinue | Where-Object DisplayName -like 'Taser*' | Format-List PSChildName, DisplayName, Publisher, DisplayVersion, QuietUninstallString
-          Test-Path "$env:LOCALAPPDATA\Programs\Taser\taser.exe"
-          winget list --name Taser --accept-source-agreements --disable-interactivity
-          winget uninstall --manifest m --silent --disable-interactivity; "uninstall: $LASTEXITCODE"
-          Start-Sleep 5
-          Test-Path "$env:LOCALAPPDATA\Programs\Taser\taser.exe"
+          function Look($name) {
+            Get-Process | Where-Object { $_.MainWindowTitle } | Format-Table Id, ProcessName, MainWindowTitle -AutoSize
+            Get-CimInstance Win32_Process | Where-Object Name -match 'taser|winget|install|smartscreen|consent|WindowsPackage' | Format-Table ProcessId, ParentProcessId, Name, CommandLine -Wrap
+            Get-Process | Where-Object ProcessName -match 'taser' | ForEach-Object { $_.Threads | Format-Table Id, ThreadState, WaitReason }
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $i = New-Object Drawing.Bitmap $b.Width, $b.Height
+            [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+            $i.Save("$PWD\$name.png")
+            Get-ChildItem "$env:LOCALAPPDATA\Programs\Taser" -Recurse -ErrorAction SilentlyContinue | Format-Table Length, FullName
+          }
+          if ('${{ matrix.how }}' -eq 'direct') {
+            Invoke-WebRequest https://github.com/UtkukaanSCK/Taser-Browser/releases/download/v0.6.0/taser-setup.exe -OutFile s.exe
+            $t = Get-Date; $p = Start-Process .\s.exe -ArgumentList '--quiet' -PassThru
+          } else {
+            winget settings --enable LocalManifestFiles
+            $t = Get-Date; $p = Start-Process winget -ArgumentList 'install --manifest m --silent --accept-package-agreements --accept-source-agreements --disable-interactivity --verbose-logs' -PassThru -RedirectStandardOutput out.txt
+          }
+          $null = $p.Handle
+          $done = $p.WaitForExit(60000)
+          "done: $done after $(((Get-Date) - $t).TotalSeconds) s, code $(if ($done) { $p.ExitCode })"
+          Look ${{ matrix.how }}
+          if (Test-Path out.txt) { Get-Content out.txt | Select-Object -Last 15 }
+          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object DisplayName -like 'Taser*' | Format-List PSChildName, DisplayName, Publisher, DisplayVersion, QuietUninstallString
+          Get-ChildItem "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Tail 40
           exit 0
+      - uses: actions/upload-artifact@v4
+        with: {name: "${{ matrix.how }}", path: "*.png", retention-days: 1}
