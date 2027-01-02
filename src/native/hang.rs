@@ -3,7 +3,7 @@
 //! WebView2 says only that it does not answer; `taser.log` gets the rest, in
 //! numbers, never an address (`exit_log`).
 //!
-//! Self-test check: `address-typed-over-a-page-that-hangs-loads` (the page is
+//! Self-test checks: `address-typed-over-a-page-that-hangs-loads` (the page is
 //! ended only once its process was found busy).
 
 use wry::WebView;
