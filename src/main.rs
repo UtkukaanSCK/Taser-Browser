@@ -80,6 +80,7 @@ mod url_clean;
 mod wallpaper;
 mod webstore;
 mod win;
+mod workspaces;
 
 use app::{App, NewWindow, UserEvent};
 use exit_log::End;

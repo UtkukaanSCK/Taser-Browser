@@ -12,7 +12,7 @@ use crate::app::App;
 use crate::containers::ContainerId;
 use crate::quit::Waits;
 use crate::store::{self, Store, Stored};
-use crate::tabs::{GroupColor, GroupId, GroupName, Placement, Ratio, TabId, Tabs};
+use crate::tabs::{GroupColor, GroupId, GroupName, MAX_SPACES, Placement, Ratio, TabId, Tabs};
 use crate::win::MAX_WINDOWS;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -87,6 +87,20 @@ pub fn retain_tabs(tabs: &mut Vec<SavedTab>, keep: impl Fn(&SavedTab) -> bool) {
     *tabs = kept;
 }
 
+/// `retain_tabs` for every workspace of a window. The shown tab of each stays
+/// shown; when it goes, the next one is.
+pub fn retain_window(w: &mut SavedWindow, keep: impl Fn(&SavedTab) -> bool) {
+    let strip = |tabs: &mut Vec<SavedTab>, active: &mut usize| {
+        let before = tabs.iter().take(*active).filter(|t| keep(t)).count();
+        retain_tabs(tabs, &keep);
+        *active = before.min(tabs.len().saturating_sub(1));
+    };
+    strip(&mut w.tabs, &mut w.active);
+    for s in w.spaces.iter_mut().flat_map(|s| &mut s.others) {
+        strip(&mut s.tabs, &mut s.active);
+    }
+}
+
 /// None for no container; a value that is not an id reads as 0, which is no
 /// container's: such a tab must not pass for one outside containers.
 fn lenient_container<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
@@ -140,6 +154,97 @@ fn lenient_groups<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<SavedGro
     Ok(list.into_iter().take(MAX_TABS).map(|g| serde_json::from_value(g).unwrap_or_default()).collect())
 }
 
+/// A window's workspaces. The shown one's tabs are the window's own `tabs`,
+/// which is all an older Taser reads.
+#[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq)]
+#[serde(default)]
+pub struct SavedSpaces {
+    /// The shown one's name.
+    #[serde(serialize_with = "write_name", deserialize_with = "lenient_name")]
+    pub name: GroupName,
+    /// Its place among all of them.
+    #[serde(deserialize_with = "lenient_usize")]
+    pub at: usize,
+    /// The others, in order, at most `MAX_SPACES - 1`. Anything but a list
+    /// reads as none, and an entry that is not a workspace as left out.
+    #[serde(deserialize_with = "lenient_spaces")]
+    pub others: Vec<SavedSpace>,
+}
+
+/// A workspace that is not shown. It may have no tab: only blank ones were
+/// open in it.
+#[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq)]
+#[serde(default)]
+pub struct SavedSpace {
+    #[serde(serialize_with = "write_name", deserialize_with = "lenient_name")]
+    pub name: GroupName,
+    pub tabs: Vec<SavedTab>,
+    #[serde(deserialize_with = "lenient_usize")]
+    pub active: usize,
+    #[serde(deserialize_with = "lenient_groups", skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<SavedGroup>,
+}
+
+impl SavedSpaces {
+    /// The workspaces of `tabs` (None without any), with at most `room` tabs
+    /// in those not shown.
+    fn capture(tabs: &Tabs, mut room: usize) -> Option<Self> {
+        let shown = tabs.space_shown()?;
+        let mut s = Self { name: shown.name.clone(), ..Self::default() };
+        for (i, (space, strip)) in tabs.spaces().enumerate() {
+            if space.id == shown.id {
+                s.at = i;
+                continue;
+            }
+            let Session { tabs, active, groups, .. } = Session::capture(strip);
+            s.others.push(SavedSpace { name: space.name.clone(), tabs, active, groups });
+        }
+        s.cap(&mut room);
+        Some(s)
+    }
+
+    /// Keeps the first `room` tabs, and takes them off it.
+    fn cap(&mut self, room: &mut usize) {
+        for s in &mut self.others {
+            cap_tabs(&mut s.tabs, &mut s.active, room);
+        }
+    }
+
+    /// As `sanitize_tabs`; None when no other workspace is left.
+    fn sanitized(mut self, room: &mut usize) -> Option<Self> {
+        self.others.truncate(MAX_SPACES - 1);
+        for s in &mut self.others {
+            sanitize_tabs(&mut s.tabs, &mut s.active, *room, s.groups.len());
+            *room -= s.tabs.len();
+        }
+        self.at = self.at.min(self.others.len());
+        (!self.others.is_empty()).then_some(self)
+    }
+}
+
+/// Keeps the first `room` tabs of a strip, and takes them off it.
+fn cap_tabs(tabs: &mut Vec<SavedTab>, active: &mut usize, room: &mut usize) {
+    if tabs.len() > *room {
+        tabs.truncate(*room);
+        unpair_last(tabs);
+        *active = (*active).min(room.saturating_sub(1));
+    }
+    *room -= tabs.len();
+}
+
+/// Anything but an object reads as no workspaces.
+fn lenient_space_set<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<SavedSpaces>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.is_object().then(|| serde_json::from_value(v).ok()).flatten())
+}
+
+fn lenient_spaces<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<SavedSpace>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    let serde_json::Value::Array(list) = v else { return Ok(Vec::new()) };
+    let space = |v: serde_json::Value| v.is_object().then(|| serde_json::from_value(v).ok()).flatten();
+    Ok(list.into_iter().filter_map(space).take(MAX_SPACES - 1).collect())
+}
+
 /// A whole number of the target type, or 0 for anything else (out of
 /// range, negative, fractional, not a number); `sanitize` then applies its
 /// usual fallback.
@@ -189,10 +294,13 @@ pub struct Session {
     /// The first window's tab groups.
     #[serde(deserialize_with = "lenient_groups", skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<SavedGroup>,
+    /// The first window's workspaces. Written only when it has some.
+    #[serde(deserialize_with = "lenient_space_set", skip_serializing_if = "Option::is_none")]
+    pub spaces: Option<SavedSpaces>,
 }
 
 /// One of the other windows: the same as the first one's `tabs`, `active`,
-/// `window` and `groups`.
+/// `window`, `groups` and `spaces`.
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
 #[serde(default)]
 pub struct SavedWindow {
@@ -203,6 +311,24 @@ pub struct SavedWindow {
     pub window: WindowState,
     #[serde(deserialize_with = "lenient_groups", skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<SavedGroup>,
+    #[serde(deserialize_with = "lenient_space_set", skip_serializing_if = "Option::is_none")]
+    pub spaces: Option<SavedSpaces>,
+}
+
+impl SavedWindow {
+    /// The tabs of every workspace, the shown one's first.
+    pub fn all_tabs(&self) -> impl Iterator<Item = &SavedTab> {
+        self.tabs.iter().chain(self.spaces.iter().flat_map(|s| &s.others).flat_map(|s| &s.tabs))
+    }
+
+    pub fn all_tabs_mut(&mut self) -> impl Iterator<Item = &mut SavedTab> {
+        self.tabs.iter_mut().chain(self.spaces.iter_mut().flat_map(|s| &mut s.others).flat_map(|s| &mut s.tabs))
+    }
+
+    /// The first of them.
+    pub fn any_tab(&self) -> Option<&SavedTab> {
+        self.all_tabs().next()
+    }
 }
 
 fn unset(w: &WindowState) -> bool {
@@ -314,15 +440,17 @@ impl Stored for Session {
         self.window.sanitize();
         // At most `MAX_TABS` tabs in all windows together, the first
         // window's first, and `MAX_WINDOWS` windows; a window left with no
-        // tab is no window.
+        // tab and no workspaces is no window.
         let mut room = MAX_TABS - self.tabs.len();
+        self.spaces = self.spaces.take().and_then(|s| s.sanitized(&mut room));
         let mut kept = Vec::new();
         for mut w in std::mem::take(&mut self.others).into_iter().take(MAX_WINDOWS - 1) {
             sanitize_tabs(&mut w.tabs, &mut w.active, room, w.groups.len());
-            if w.tabs.is_empty() {
+            room -= w.tabs.len();
+            w.spaces = w.spaces.take().and_then(|s| s.sanitized(&mut room));
+            if w.tabs.is_empty() && w.spaces.is_none() {
                 continue;
             }
-            room -= w.tabs.len();
             w.window.sanitize();
             kept.push(w);
         }
@@ -331,7 +459,8 @@ impl Stored for Session {
 }
 
 impl Session {
-    /// The current strip as it would be restored.
+    /// The current strip, and the other workspaces' ones, as they would be
+    /// restored.
     pub fn capture(tabs: &Tabs) -> Self {
         let mut s = Session::default();
         let active = tabs.active();
@@ -375,6 +504,7 @@ impl Session {
         if let Some(before) = unsaved_active {
             s.active = s.stand_in(before);
         }
+        s.spaces = SavedSpaces::capture(tabs, MAX_TABS - s.tabs.len());
         s
     }
 
@@ -583,18 +713,17 @@ pub fn capture_all(app: &App) -> Session {
     for id in order {
         let Some(w) = app.wins.get(id).filter(|w| !w.private) else { continue };
         let mut one = Session::capture(&w.tabs);
-        if one.tabs.len() > room {
-            one.tabs.truncate(room);
-            unpair_last(&mut one.tabs);
-            one.active = one.active.min(room.saturating_sub(1));
+        cap_tabs(&mut one.tabs, &mut one.active, &mut room);
+        if let Some(spaces) = &mut one.spaces {
+            spaces.cap(&mut room);
         }
-        room -= one.tabs.len();
         if first {
             first = false;
             (s.tabs, s.active, s.window, s.groups) = (one.tabs, one.active, w.placement, one.groups);
-        } else if !one.tabs.is_empty() {
-            let window = w.placement;
-            s.others.push(SavedWindow { tabs: one.tabs, active: one.active, window, groups: one.groups });
+            s.spaces = one.spaces;
+        } else if !one.tabs.is_empty() || one.spaces.is_some() {
+            let Session { tabs, active, groups, spaces, .. } = one;
+            s.others.push(SavedWindow { tabs, active, window: w.placement, groups, spaces });
         }
     }
     s.others.truncate(MAX_WINDOWS - 1);
@@ -693,13 +822,13 @@ pub fn restore(app: &mut App, session: &Session) -> Option<TabId> {
     if app.settings.value.startup != crate::settings::Startup::Last {
         return None;
     }
-    restore_tabs(app, &session.tabs, session.active, &session.groups)
+    restore_spaces(app, &session.tabs, session.active, &session.groups, session.spaces.as_ref())
 }
 
 /// `restore` for a window the session saved after the first: its tabs go
 /// into the current window, which is the new one.
 pub fn restore_window(app: &mut App, saved: &SavedWindow) -> Option<TabId> {
-    restore_tabs(app, &saved.tabs, saved.active, &saved.groups)
+    restore_spaces(app, &saved.tabs, saved.active, &saved.groups, saved.spaces.as_ref())
 }
 
 /// What a saved tab keeps in the tab made from it. A page of Taser's own is
@@ -714,6 +843,43 @@ fn restore_into(tab: &mut crate::tabs::Tab, saved: &SavedTab) {
         }
     }
     tab.new_tab_page = saved.url == crate::url::BLANK;
+}
+
+/// The shown workspace's tabs, then the others', into a window that has none
+/// yet. Only the tab shown gets a webview.
+fn restore_spaces(
+    app: &mut App,
+    tabs: &[SavedTab],
+    active: usize,
+    groups: &[SavedGroup],
+    spaces: Option<&SavedSpaces>,
+) -> Option<TabId> {
+    let active = restore_tabs(app, tabs, active, groups);
+    let Some(spaces) = spaces else {
+        if active.is_some() {
+            app.show_active();
+        }
+        return active;
+    };
+    for saved in &spaces.others {
+        let Some(space) = app.wins.current_mut().tabs.add_space(&mut app.tab_ids) else { break };
+        let tabs_now = &mut app.win_mut().tabs;
+        let shown = tabs_now.space_shown().map(|s| s.id);
+        tabs_now.name_space(space, saved.name.clone());
+        tabs_now.show_space(space);
+        restore_tabs(app, &saved.tabs, saved.active, &saved.groups);
+        if let Some(shown) = shown {
+            app.win_mut().tabs.show_space(shown);
+        }
+    }
+    let tabs_now = &mut app.win_mut().tabs;
+    if let Some(shown) = tabs_now.space_shown().map(|s| s.id) {
+        tabs_now.name_space(shown, spaces.name.clone());
+    }
+    tabs_now.place_space(spaces.at);
+    app.fill();
+    app.show_active();
+    app.win().tabs.active()
 }
 
 fn restore_tabs(app: &mut App, tabs: &[SavedTab], saved_active: usize, groups: &[SavedGroup]) -> Option<TabId> {
@@ -764,7 +930,6 @@ fn restore_tabs(app: &mut App, tabs: &[SavedTab], saved_active: usize, groups: &
             app.win_mut().tabs.restore_split(*left, *right, Ratio::new(ratio));
         }
     }
-    app.show_active();
     Some(id)
 }
 

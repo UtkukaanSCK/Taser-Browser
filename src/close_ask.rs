@@ -1,5 +1,6 @@
 //! The question before tabs are lost (the setting "Ask before closing several
-//! tabs"): a window closed while others stay, a tab group closed, other tabs
+//! tabs"): a window closed while others stay, a tab group closed, a workspace
+//! deleted, other tabs
 //! or those to the right closed from a tab's menu, or the program quit by the
 //! user or to install an update. It is asked only when at least two tabs would not
 //! come back by themselves at the next start: every tab of a window closed
@@ -18,7 +19,7 @@
 use crate::app::App;
 use crate::overlay::{self, Mode};
 use crate::settings::Startup;
-use crate::tabs::{GroupId, TabId};
+use crate::tabs::{GroupId, SpaceId, TabId};
 use crate::win::Win;
 use std::time::{Duration, Instant};
 
@@ -37,6 +38,8 @@ pub enum Closing {
     Update,
     /// A tab group of the current window ("Close group").
     Group(GroupId),
+    /// A workspace of the current window ("Delete this workspace").
+    Space(SpaceId),
     /// The tabs `ids` of the current window, beside tab `anchor` ("Close other
     /// tabs", "Close tabs to the right"): those the question counted, so a tab
     /// opened while it is up stays open.
@@ -111,6 +114,11 @@ fn lost_by(app: &App, closing: &Closing) -> AtStake {
             let tabs = w.tabs.group_members(*group).len();
             at_stake([Open { tabs, private: w.private }], false, restores)
         }
+        Closing::Space(space) => {
+            let w = app.win();
+            let tabs = w.tabs.space_tabs(*space).len();
+            at_stake([Open { tabs, private: w.private }], false, restores)
+        }
         Closing::Tabs { ids, .. } => at_stake([Open { tabs: ids.len(), private: app.win().private }], false, restores),
         Closing::Window if app.wins.len() > 1 => at_stake([open(app.win())], false, restores),
         // The last window's closing ends the program, as quitting does.
@@ -148,6 +156,7 @@ pub fn request(app: &mut App, closing: Closing) {
         Closing::Quit => "quit",
         Closing::Update => "update",
         Closing::Group(_) => "group",
+        Closing::Space(_) => "space",
         Closing::Tabs { .. } => "tabs",
     };
     let view = serde_json::json!({ "kind": kind, "tabs": lost.tabs, "private": lost.private });
@@ -168,6 +177,7 @@ fn proceed(app: &mut App, closing: Closing) {
         Closing::Quit => app.quit = true,
         Closing::Update => crate::update::page::start_held(app),
         Closing::Group(group) => crate::tab_groups::close_group(app, group),
+        Closing::Space(space) => crate::workspaces::delete(app, space),
         Closing::Tabs { anchor, ids } => crate::strip::close_beside(app, anchor, &ids),
     }
 }

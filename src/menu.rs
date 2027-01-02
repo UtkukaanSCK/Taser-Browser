@@ -20,7 +20,7 @@ use wry::{Rect, WebView};
 
 /// Size of the list (logical px); must match overlay.html.
 const MENU_W: f64 = 264.0;
-const MENU_H: f64 = 644.0;
+const MENU_H: f64 = 676.0;
 /// The container list: its rows, the note under them and the rest (paddings,
 /// border, divider); must match overlay.html.
 const ROW_H: f64 = 32.0;
@@ -42,6 +42,8 @@ pub enum Item {
     Containers,
     /// The list's "Manage containers": the settings, at that part.
     ManageContainers,
+    /// The workspaces panel (`workspaces`).
+    Workspaces,
     /// Another window, as Ctrl+N does.
     NewWindow,
     /// A private window, as Ctrl+Shift+N does.
@@ -78,11 +80,12 @@ pub enum Item {
 }
 
 impl Item {
-    const ALL: [(&'static str, Item); 25] = [
+    const ALL: [(&'static str, Item); 26] = [
         ("update", Item::Update),
         ("new-tab", Item::NewTab),
         ("containers", Item::Containers),
         ("manage-containers", Item::ManageContainers),
+        ("workspaces", Item::Workspaces),
         ("new-window", Item::NewWindow),
         ("new-private-window", Item::PrivateWindow),
         ("home", Item::Home),
@@ -297,7 +300,13 @@ fn active_zoom(app: &App) -> u16 {
 fn hands_over(item: Item, update_offered: bool, popups: bool) -> bool {
     match item {
         // (Exit may ask before it quits, in the overlay.)
-        Item::Containers | Item::History | Item::Bookmarks | Item::Extensions | Item::Downloads | Item::Exit => true,
+        Item::Containers
+        | Item::Workspaces
+        | Item::History
+        | Item::Bookmarks
+        | Item::Extensions
+        | Item::Downloads
+        | Item::Exit => true,
         Item::Update => update_offered,
         // With no popup left, no list follows.
         Item::ExtensionPopups => popups,
@@ -352,6 +361,7 @@ pub fn pick(app: &mut App, item: Item) {
         Item::NewTab => app.on_shortcut(Shortcut::NewTab),
         Item::Containers => show_containers(app, None),
         Item::ManageContainers => crate::settings::open(app, Some(crate::settings::Section::Containers)),
+        Item::Workspaces => crate::workspaces::open_from_menu(app),
         Item::NewWindow => app.on_shortcut(Shortcut::NewWindow),
         Item::PrivateWindow => app.on_shortcut(Shortcut::PrivateWindow),
         Item::Home => {
@@ -519,11 +529,11 @@ mod tests {
 
     #[test]
     fn menu_sits_at_the_top_right_inside_the_window() {
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), 0, TopRows::NORMAL)), (928.0, 78.0, 264.0, 644.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), 0, TopRows::NORMAL)), (928.0, 78.0, 264.0, 676.0));
         // The update row makes it a row taller.
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), 1, TopRows::NORMAL)), (928.0, 78.0, 264.0, 676.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), 1, TopRows::NORMAL)), (928.0, 78.0, 264.0, 708.0));
         // So does each toolbar button that is turned off and has a row here.
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 900.0), 3, TopRows::NORMAL)), (928.0, 78.0, 264.0, 740.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 900.0), 3, TopRows::NORMAL)), (928.0, 78.0, 264.0, 772.0));
         // A short window shortens it (it scrolls); a narrow one narrows it.
         assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), 0, TopRows::NORMAL)), (208.0, 78.0, 264.0, 154.0));
         assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), 3, TopRows::NORMAL)), (208.0, 78.0, 264.0, 154.0));
