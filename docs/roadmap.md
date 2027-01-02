@@ -25,7 +25,7 @@ This page lists plans, not features: what Taser does today is in
 - [x] Split view: two tabs side by side in one window.
 - [x] Workspaces: named sets of tabs, switched from the strip.
 - [x] Drag to reorder the bookmarks bar, and drop a page or a link on it.
-- [ ] Middle steps for groups: drag a whole group; close a grouped tab and
+- [x] Middle steps for groups: drag a whole group; close a grouped tab and
       stay in the group.
 
 ## Stage 3: everyday comfort

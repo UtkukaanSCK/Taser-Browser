@@ -143,9 +143,16 @@ the number, and its expanded state the rest.
   Ctrl+T and the strip's + do not. A tab dragged to just after an open group's chip, or between two of
   its tabs, is in the group; dragged away, it leaves. A group's last tab leaves
   it when dragged past the group's end, also at the end of the strip or column.
+  Dragging a group's chip moves the whole group, collapsed or not, to another
+  place after the pinned tabs. It passes another group or a split view pair
+  whole and never lands inside one, and letting go of it does not collapse or
+  expand it.
   Ctrl+Shift+PageUp/PageDown move one step, and at a group's edge the step is
   joining or leaving it. Pinning a tab, or moving it to another window, takes it
   out of its group.
+- Closing the active tab goes to the next tab of its group, or the one before it
+  when it was the last there, also where another tab stands right after the
+  group. (The other half of a split view pair comes first.)
 - Closing a group's last tab removes the group. Ctrl+Shift+T puts a closed tab
   back into its group when that is still there. It reaches the last 25 closed
   tabs only: of a larger group closed at once, the first ones are not among

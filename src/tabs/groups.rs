@@ -274,6 +274,31 @@ impl Tabs {
         true
     }
 
+    /// Moves `group` with all its tabs, so that its first one is at strip
+    /// position `to` once the others have closed up around them. Where that
+    /// is inside another group or between a pair, it goes past it, the way it
+    /// was going. False, and nothing changes, for an unknown group, a place
+    /// past the end or before the pinned tabs' end, or the one it has.
+    pub fn move_group(&mut self, group: GroupId, to: usize) -> bool {
+        let Some(run) = self.group_run(group) else { return false };
+        let from = run.start;
+        if to == from || to < self.pinned_count() || to > self.tabs.len() - run.len() {
+            return false;
+        }
+        let forward = to > from;
+        let moved = self.lift(run);
+        let before = to.checked_sub(1).and_then(|i| self.tabs.get(i)?.group);
+        let inside = before.filter(|&g| self.tabs.get(to).is_some_and(|t| t.group == Some(g)));
+        let at = match inside.and_then(|g| self.group_run(g)) {
+            Some(other) if forward => other.end,
+            Some(other) => other.start,
+            None => self.past_splits_moving(to, forward),
+        };
+        self.put(at, joined(moved, Some(group)));
+        self.settle_groups();
+        true
+    }
+
     /// True if the name changed.
     pub fn set_group_name(&mut self, group: GroupId, name: GroupName) -> bool {
         let Some(g) = self.tab_group_mut(group).filter(|g| g.name != name) else { return false };
@@ -658,6 +683,78 @@ mod tests {
         assert!(!t.move_to(id[0], 0, Some(h)));
         assert!(t.move_to(id[0], 4, Some(h)));
         assert!(t.tab_group(h).is_none());
+        check(&t);
+    }
+
+    #[test]
+    fn a_group_moves_whole_and_lands_in_no_other() {
+        let (mut t, id) = tabs(8);
+        assert!(t.set_pinned(id[0], true));
+        let g = group(&mut t, 1000, &[id[1], id[2]]);
+        let h = group(&mut t, 1001, &[id[4], id[5]]);
+        assert!(t.join(id[6], id[7]));
+        assert!(t.activate(id[3]) && t.set_collapsed(g, true));
+        for (to, why) in
+            [(0, "before the pinned tab"), (1, "where it is"), (7, "past the end"), (usize::MAX, "far past")]
+        {
+            assert!(!t.move_group(g, to), "{why}");
+        }
+        assert!(!t.move_group(GroupId(7), 2), "no such group");
+        assert_eq!(order(&t), id);
+
+        assert!(t.move_group(g, 2), "past one tab");
+        assert_eq!(order(&t), [id[0], id[3], id[1], id[2], id[4], id[5], id[6], id[7]]);
+        check(&t);
+        assert!(t.move_group(g, 3), "asked for inside the other group: after it");
+        assert_eq!(order(&t), [id[0], id[3], id[4], id[5], id[1], id[2], id[6], id[7]]);
+        check(&t);
+        assert!(t.move_group(g, 5), "asked for between a pair: after it");
+        assert_eq!(order(&t), [id[0], id[3], id[4], id[5], id[6], id[7], id[1], id[2]]);
+        check(&t);
+        assert!(t.move_group(g, 5), "and back before it");
+        assert_eq!(order(&t), [id[0], id[3], id[4], id[5], id[1], id[2], id[6], id[7]]);
+        check(&t);
+        assert!(t.move_group(g, 3), "back before the other group");
+        assert_eq!(order(&t), [id[0], id[3], id[1], id[2], id[4], id[5], id[6], id[7]]);
+        assert!(t.move_group(h, 1), "to the first place after the pinned tab");
+        assert_eq!(order(&t), [id[0], id[4], id[5], id[3], id[1], id[2], id[6], id[7]]);
+        check(&t);
+        assert_eq!((t.group_members(g), t.group_members(h)), (vec![id[1], id[2]], vec![id[4], id[5]]));
+        assert!(t.tab_group(g).expect("g").collapsed, "as it was");
+        assert_eq!(t.active(), Some(id[3]));
+        assert!(t.partner(id[6]) == Some(id[7]), "the pair stays one");
+    }
+
+    #[test]
+    fn a_pair_moves_with_its_group() {
+        let (mut t, id) = tabs(4);
+        let g = group(&mut t, 1000, &[id[0], id[1], id[2]]);
+        assert!(t.join(id[1], id[2]));
+        assert!(t.move_group(g, 1));
+        assert_eq!(order(&t), [id[3], id[0], id[1], id[2]]);
+        assert_eq!(t.partner(id[1]), Some(id[2]));
+        check(&t);
+    }
+
+    #[test]
+    fn closing_the_active_tab_stays_in_its_group() {
+        let (mut t, id) = tabs(6);
+        let g = group(&mut t, 1000, &[id[1], id[2], id[3], id[4]]);
+        assert!(t.activate(id[3]));
+        assert!(t.close(id[3]));
+        assert_eq!(t.active(), Some(id[4]), "the one to its right");
+        assert!(t.close(id[4]));
+        assert_eq!(t.active(), Some(id[2]), "the last one: the one before it, not the tab after the group");
+        assert!(t.close(id[2]));
+        assert_eq!(t.active(), Some(id[1]));
+        assert!(t.close(id[1]));
+        assert!(t.tab_group(g).is_none());
+        assert_eq!(t.active(), Some(id[5]), "the group is gone: as with any tab");
+        check(&t);
+        // A tab of no group goes on as before, into a group too.
+        let h = group(&mut t, 1001, &[id[5]]);
+        assert!(t.activate(id[0]) && t.close(id[0]));
+        assert_eq!(t.active(), t.group_members(h).first().copied());
         check(&t);
     }
 

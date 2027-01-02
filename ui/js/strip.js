@@ -4,7 +4,8 @@
 // along the top or, with the tab column (ui.side), down the left; "before"
 // and "after" below are along that axis. Tabs that do not fit scroll (wheel
 // and dragging; along the top also the arrows); a tab can be dragged to a new
-// place (pinned tabs among themselves), into a group or out of one. Right
+// place (pinned tabs among themselves), into a group or out of one, and a
+// chip takes its whole group along. Right
 // click, Shift+F10 or the Menu key ask Rust for the menu of a tab or a chip.
 // A collapsed group's tabs are hidden, and its chip says when one of them
 // plays sound. Loaded after core.js.
@@ -34,11 +35,15 @@
   const COLUMN = { offset: "offsetTop", size: "offsetHeight", extent: "scrollHeight", view: "clientHeight", scroll: "scrollTop", pointer: "clientY", start: "top", end: "bottom", feet: 0 };
   const axis = () => (ui.side ? COLUMN : ROW);
 
-  /** Drag in progress: { el, id, from, was, at, now, grab, pointer, moved,
-      past }; `was` is the tab's group as the drag began, `at` where the
-      pointer was then, `now` where it is, `grab` how far into the tab it took
-      hold, `past` whether it has since been dragged out of the tab's own end. */
+  /** Drag in progress: { el, id, group, from, was, at, now, grab, pointer,
+      moved, past }; `el` is the tab `id` or the chip of the whole group
+      `group`, `from` the place of the (first) tab as the drag began, `was` the
+      tab's group and `at` where the pointer was then, `now` where it is, `grab`
+      how far into `el` it took hold, `past` whether it has since been dragged
+      out of the tab's own end. */
   let drag = null;
+  /** The last press became a drag: its release is no click on a chip. */
+  let dragged = false;
   const DRAG_START = 5;
 
   // What the title and accessible name add for a tab's sound state, so it
@@ -131,7 +136,7 @@
   function chipNode(id) {
     const el = document.createElement("button");
     el.type = "button";
-    el.className = "chip";
+    el.className = "chip data-[dragging]:z-10";
     el.tabIndex = -1;
     el.dataset.group = id;
     const name = document.createElement("span");
@@ -261,7 +266,9 @@
       // blank tab) once the state arrives. Closing the last tab quits the app.
       const all = items();
       const i = all.indexOf(el);
-      const next = all.slice(i + 1).find(isTab) || all.slice(0, i).reverse().find(isTab);
+      const near = [...all.slice(i + 1), ...all.slice(0, i).reverse()].filter(isTab);
+      // Within its group while that has another, as Rust does (Tabs::take).
+      const next = near.find((of) => el.dataset.group && of.dataset.group === el.dataset.group) || near[0];
       if (next) focusTab(next);
       send("close:" + id);
     }
@@ -370,8 +377,8 @@
     const { offset } = axis();
     const moves = items().map((el) => [el, before.has(el) ? before.get(el) - origin - el[offset] : 0]);
     for (const [el, by] of moves) {
-      // The held tab is where the pointer has it.
-      if (drag?.moved && el === drag.el) continue;
+      // What is held is where the pointer has it.
+      if (drag?.moved && held().includes(el)) continue;
       slides.get(el)?.cancel();
       if (!still && Math.abs(by) >= 1) slides.set(el, el.animate({ translate: [along(by), along(0)] }, SLIDE));
     }
@@ -390,21 +397,44 @@
     refit();
   };
 
-  // Dragging a tab: past a few pixels it follows the pointer and the other
-  // tabs slide to make room (the element itself is moved in the DOM, and
-  // painted where the pointer holds it); on release it slides into place and the
-  // new position and group go to Rust, whose next state confirms or undoes
-  // them. Escape, a cancelled pointer or lost capture put the old order back.
+  /** What the drag holds, in strip order: the tab, or the chip and every tab
+      of its group, hidden ones too. */
+  const held = () => (drag.group ? ofGroup(drag.group) : [drag.el]);
+  const ofGroup = (group) => [...tabsEl.children].filter((el) => el.dataset.group === group);
+  /** The place of the held tab, or of the held group's first one. */
+  const heldIndex = () => tabIndex(drag.group ? held().find(isTab) : drag.el);
+
+  // Dragging a tab, or a group by its chip: past a few pixels it follows the
+  // pointer and the other tabs slide to make room (the elements change places
+  // in the DOM, and what is held is painted where the pointer holds it); on
+  // release it slides into place and the new position (a tab's group too) goes
+  // to Rust, whose next state confirms or undoes it. Escape, a cancelled
+  // pointer or lost capture put the old order back.
   tabsEl.addEventListener("pointerdown", (e) => {
+    dragged = false;
     if (e.button !== 0) return;
-    const el = e.target.closest('[role="tab"]');
-    if (!el || e.target.closest("button")) return;
+    const chip = e.target.closest(".chip");
+    const el = chip || e.target.closest('[role="tab"]');
+    if (!el || (!chip && e.target.closest("button"))) return;
     // A drag whose release never arrived is stale: this press replaces it.
     if (drag) stopDrag(false);
     const was = el.dataset.group || null;
     const at = e[axis().pointer];
-    drag = { el, id: el.dataset.id, from: tabIndex(el), was, at, now: at, grab: at - placeOf(el), pointer: e.pointerId, moved: false, past: false };
+    const group = chip ? was : null;
+    drag = { el, id: el.dataset.id, group, from: 0, was, at, now: at, grab: at - placeOf(el), pointer: e.pointerId, moved: false, past: false };
+    drag.from = heldIndex();
   });
+  // A chip that was dragged is not clicked too: its group stays as it was. A
+  // click from the keyboard (detail 0) is always one.
+  tabsEl.addEventListener(
+    "click",
+    (e) => {
+      if (!dragged || !e.detail || !e.target.closest(".chip")) return;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+    true,
+  );
   tabsEl.addEventListener("pointermove", (e) => {
     if (!drag || e.pointerId !== drag.pointer) return;
     const a = axis();
@@ -412,9 +442,8 @@
     drag.now = at;
     if (!drag.moved) {
       if (Math.abs(at - drag.at) < DRAG_START) return;
-      drag.moved = true;
-      drag.el.setAttribute("data-dragging", "");
-      slides.get(drag.el)?.cancel();
+      drag.moved = dragged = true;
+      for (const el of held()) slides.get(el)?.cancel();
       tabsEl.setPointerCapture(e.pointerId);
     }
     track();
@@ -435,15 +464,17 @@
     },
     { passive: true },
   );
-  // Gives the dragged tab the place and the group it has under the pointer.
+  // Gives the dragged tab or group the place, and the tab the group, it has
+  // under the pointer.
   function track() {
     const { size } = axis();
     const at = drag.now;
     const focused = document.activeElement;
     // A moved element loses keyboard focus; give it back.
-    if (follow(at) && focused && focused !== document.activeElement && focused.isConnected) {
+    if ((drag.group ? followGroup() : follow(at)) && focused && focused !== document.activeElement && focused.isConnected) {
       focused.focus({ preventScroll: true });
     }
+    if (drag.group) return;
     // Beyond the tab's own end, and more than half its length away from the
     // press: a small slip from a press near that edge leaves no group.
     const length = drag.el[size];
@@ -451,20 +482,30 @@
     // Leaving a group can take no swap, so this is done on every move.
     paintDragged();
   }
-  // Paints the dragged tab where the pointer has it, no further than the first
+  // Paints what is dragged where the pointer has it, no further than the first
   // and the last place it could be dropped at.
   function hold() {
     if (!drag?.moved || !drag.el.isConnected) return;
     const { el } = drag;
-    const { offset, size } = axis();
+    const { offset } = axis();
     const reach = items().filter((of) => pinned(of) === pinned(el));
     // A tab whose group was just collapsed is not on screen.
     if (!reach.includes(el)) return;
-    const last = reach[reach.length - 1];
+    const all = held();
     const min = reach[0][offset] - el[offset];
-    const max = last[offset] + last[size] - el[size] - el[offset];
+    const max = endOf(reach) - endOf(all);
     const by = drag.now - drag.grab - placeOf(el);
-    el.style.translate = along(Math.max(min, Math.min(max, by)));
+    const to = along(Math.max(min, Math.min(max, by)));
+    for (const of of all) {
+      of.setAttribute("data-dragging", "");
+      of.style.translate = to;
+    }
+  }
+  /** Where the last one on screen of `els` ends, in the list. */
+  function endOf(els) {
+    const { offset, size } = axis();
+    const last = els.filter((el) => !el.hidden).pop();
+    return last[offset] + last[size];
   }
   // Swaps the dragged tab with a neighbour once the pointer passes its middle:
   // the tab or chip shown at that side, measured each time, since chips and
@@ -488,6 +529,39 @@
     if (before) slide(before);
     return before !== null;
   }
+  // `follow` for a whole group. It passes what stands beside it once its own
+  // edge, not the pointer, is past the middle of that: the pointer is at the
+  // chip, the group's start. Another group or a split view pair is passed
+  // whole, as the group can land in neither. The neighbours are moved around
+  // it, so its chip keeps the keyboard.
+  function followGroup() {
+    if (!drag.el.isConnected) return false;
+    const middle = (els) => listStart() + (els.find((el) => !el.hidden)[axis().offset] + endOf(els)) / 2;
+    const start = drag.now - drag.grab;
+    const length = endOf(held()) - drag.el[axis().offset];
+    let before = null;
+    for (let els = beside(shownBefore(drag.el)); els && start < middle(els); els = beside(shownBefore(drag.el))) {
+      before ??= painted();
+      held().pop().after(...els);
+    }
+    const after = () => beside(shownAfter(held().filter((el) => !el.hidden).pop()));
+    for (let els = after(); els && start + length > middle(els); els = after()) {
+      before ??= painted();
+      drag.el.before(...els);
+    }
+    if (before) slide(before);
+    return before !== null;
+  }
+  /** What a dragged group passes as one where `el` stands: the whole group or
+      pair it is of, hidden tabs too, or `el` alone. Null for none or a pinned tab. */
+  function beside(el) {
+    if (!el || pinned(el)) return null;
+    if (el.dataset.group) return ofGroup(el.dataset.group);
+    const { split } = el.dataset;
+    if (split === "left" && el.nextElementSibling) return [el, el.nextElementSibling];
+    if (split === "right" && el.previousElementSibling) return [el.previousElementSibling, el];
+    return [el];
+  }
   // The group the dragged tab is meant to be in where it stands: right after
   // an open group's chip or between two of a group's tabs. At its own group's
   // end it stays in until dragged out past the tab itself (drag.past), so a
@@ -507,6 +581,7 @@
   }
   // The dragged tab wears the colour of the group it would land in.
   function paintDragged() {
+    if (drag.group) return;
     const chip = chips.get(Number(dropGroup()));
     if (chip) drag.el.dataset.color = chip.el.dataset.color;
     else delete drag.el.dataset.color;
@@ -522,14 +597,17 @@
       drag = null;
       return;
     }
-    const to = tabIndex(d.el);
-    const group = dropGroup();
+    const to = heldIndex();
+    const group = d.group ? d.was : dropGroup();
     const before = painted();
     drag = null;
-    d.el.removeAttribute("data-dragging");
-    d.el.style.translate = "";
-    if (drop && to >= 0 && (to !== d.from || group !== d.was)) send(`move:${d.id}:${to}` + (group ? ":" + group : ""));
-    else ui.renderTabs();
+    for (const el of tabsEl.querySelectorAll("[data-dragging]")) {
+      el.removeAttribute("data-dragging");
+      el.style.translate = "";
+    }
+    if (!drop || to < 0 || (to === d.from && group === d.was)) ui.renderTabs();
+    else if (d.group) send(`group-move:${d.group}:${to}`);
+    else send(`move:${d.id}:${to}` + (group ? ":" + group : ""));
     slide(before);
     if (tabsEl.hasPointerCapture(d.pointer)) tabsEl.releasePointerCapture(d.pointer);
   }
