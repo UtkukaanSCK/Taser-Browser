@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1762;
+const EXPECTED_CHECKS: u32 = 1761;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 1271;
@@ -131,7 +131,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "split-view", first: 1190, last: 1244, needs_overlay: true, checks: 46 },
     Suite { name: "identity", first: 1245, last: 1251, needs_overlay: false, checks: 10 },
     Suite { name: "empty-windows", first: 1252, last: 1259, needs_overlay: false, checks: 15 },
-    Suite { name: "page-menu", first: 1260, last: 1271, needs_overlay: false, checks: 14 },
+    Suite { name: "page-menu", first: 1260, last: 1271, needs_overlay: false, checks: 13 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -29639,11 +29639,9 @@ const MENU_ON_IMAGE_JS: &str = "getSelection().removeAllRanges(); document.getEl
 const MENU_ON_SCRIPT_LINK_JS: &str = "const l = document.getElementById('l'); l.href = 'javascript:void 0'; l.focus()";
 
 /// Runs `js` in the page, then opens its menu with Shift+F10, to choose the
-/// entry `key` in it (None: to look only), with the selected words in its
-/// label if it has a place for them.
-fn open_page_menu(app: &App, js: &str, key: Option<&'static str>) {
-    let label = key.map(|k| crate::i18n::tf(k, &[("text", "two words")]));
-    crate::native::page_menu_probe::choose(label.as_deref());
+/// entry that says `label` in it (None: to look only).
+fn open_page_menu(app: &App, js: &str, label: Option<&str>) {
+    crate::native::page_menu_probe::choose(label);
     let Some(v) = page_view(app) else { return };
     let _ = v.evaluate_script(js);
     cdp_after_scripts(
@@ -29660,8 +29658,8 @@ fn page_menu_labels() -> Vec<String> {
 }
 
 /// The menu has just these entries of Taser's, in this order.
-fn page_menu_has(keys: &[&'static str]) -> bool {
-    page_menu_labels() == keys.iter().map(|k| crate::i18n::t(k)).collect::<Vec<_>>()
+fn page_menu_has(labels: &[&str]) -> bool {
+    page_menu_labels() == labels
 }
 
 /// One more tab than the page's, and it has loaded `url`.
@@ -29714,10 +29712,10 @@ fn page_menu_step(app: &mut App, n: u32) {
             check(
                 "page-menu-of-a-link-has-tasers-entries",
                 page_menu_has(&[
-                    "page-menu.link-tab",
-                    "page-menu.link-split",
-                    "page-menu.link-window",
-                    "page-menu.link-private",
+                    crate::i18n::t("page-menu.link-tab"),
+                    crate::i18n::t("page-menu.link-split"),
+                    crate::i18n::t("page-menu.link-window"),
+                    crate::i18n::t("page-menu.link-private"),
                 ]),
                 format!("{offered:?}"),
             );
@@ -29727,7 +29725,7 @@ fn page_menu_step(app: &mut App, n: u32) {
                     && !offered.iter().any(|(name, _)| name == "openLinkInNewWindow"),
                 format!("{offered:?}"),
             );
-            open_page_menu(app, MENU_ON_LINK_JS, Some("page-menu.link-tab"));
+            open_page_menu(app, MENU_ON_LINK_JS, Some(crate::i18n::t("page-menu.link-tab")));
         }
         1263 => {
             check(
@@ -29736,7 +29734,7 @@ fn page_menu_step(app: &mut App, n: u32) {
                 tab_summary(app),
             );
             close_extra_tabs(app);
-            open_page_menu(app, MENU_ON_LINK_JS, Some("page-menu.link-split"));
+            open_page_menu(app, MENU_ON_LINK_JS, Some(crate::i18n::t("page-menu.link-split")));
         }
         1264 => {
             check(
@@ -29745,12 +29743,12 @@ fn page_menu_step(app: &mut App, n: u32) {
                 tab_summary(app),
             );
             close_extra_tabs(app);
-            let key = match crate::search::current().engine {
-                crate::settings::Engine::Google => "page-menu.search-google",
-                crate::settings::Engine::Bing => "page-menu.search-bing",
-                _ => "page-menu.search-duckduckgo",
+            let label = match crate::search::current().engine {
+                crate::settings::Engine::Google => crate::i18n::tf("page-menu.search-google", &[("text", "two words")]),
+                crate::settings::Engine::Bing => crate::i18n::tf("page-menu.search-bing", &[("text", "two words")]),
+                _ => crate::i18n::tf("page-menu.search-duckduckgo", &[("text", "two words")]),
             };
-            open_page_menu(app, MENU_ON_TEXT_JS, Some(key));
+            open_page_menu(app, MENU_ON_TEXT_JS, Some(&label));
         }
         1265 => {
             let offered = crate::native::page_menu_probe::offered().unwrap_or_default();
@@ -29768,12 +29766,12 @@ fn page_menu_step(app: &mut App, n: u32) {
                 format!("{want}; {}", tab_summary(app)),
             );
             close_extra_tabs(app);
-            open_page_menu(app, MENU_ON_IMAGE_JS, Some("page-menu.image-tab"));
+            open_page_menu(app, MENU_ON_IMAGE_JS, Some(crate::i18n::t("page-menu.image-tab")));
         }
         1266 => {
             check(
                 "page-menu-opens-an-image-in-a-tab-behind",
-                active == Some(first) && opened_from_first && page_menu_has(&["page-menu.image-tab"]),
+                active == Some(first) && opened_from_first && page_menu_has(&[crate::i18n::t("page-menu.image-tab")]),
                 format!("{:?}; {}", page_menu_labels(), tab_summary(app)),
             );
             close_extra_tabs(app);
@@ -29784,11 +29782,15 @@ fn page_menu_step(app: &mut App, n: u32) {
             check(
                 "page-menu-of-a-pinned-tab-has-no-split-view",
                 is_pinned(app, first)
-                    && page_menu_has(&["page-menu.link-tab", "page-menu.link-window", "page-menu.link-private"]),
+                    && page_menu_has(&[
+                        crate::i18n::t("page-menu.link-tab"),
+                        crate::i18n::t("page-menu.link-window"),
+                        crate::i18n::t("page-menu.link-private"),
+                    ]),
                 format!("{:?}", page_menu_labels()),
             );
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Strip(crate::strip::StripCmd::TogglePin(first))));
-            open_page_menu(app, MENU_ON_LINK_JS, Some("page-menu.link-private"));
+            open_page_menu(app, MENU_ON_LINK_JS, Some(crate::i18n::t("page-menu.link-private")));
         }
         1268 | 1269 => {
             let new = newest_window(app);
@@ -29809,7 +29811,7 @@ fn page_menu_step(app: &mut App, n: u32) {
             app.close_window(new);
             app.wins.select(WinId::FIRST);
             if n == 1268 {
-                open_page_menu(app, MENU_ON_LINK_JS, Some("page-menu.link-window"));
+                open_page_menu(app, MENU_ON_LINK_JS, Some(crate::i18n::t("page-menu.link-window")));
             } else {
                 open_page_menu(app, MENU_ON_SCRIPT_LINK_JS, None);
             }

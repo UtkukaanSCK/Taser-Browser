@@ -101,17 +101,17 @@ pub fn entries(target: &Target, place: Place) -> Vec<Entry> {
 fn entries_with(target: &Target, place: Place, pinned: bool, search: &Search) -> Vec<Entry> {
     let mut out = Vec::new();
     if let Some(url) = target.link.as_deref().filter(|u| is_tab_url(u)) {
-        let mut add = |key, action| out.push(Entry { label: i18n::t(key).to_string(), action, url: url.to_string() });
-        add("page-menu.link-tab", Action::Tab);
+        let mut add = |label: &str, action| out.push(Entry { label: label.to_string(), action, url: url.to_string() });
+        add(i18n::t("page-menu.link-tab"), Action::Tab);
         if !pinned {
-            add("page-menu.link-split", Action::Split);
+            add(i18n::t("page-menu.link-split"), Action::Split);
         }
         if !place.contained {
-            add("page-menu.link-window", Action::Window);
+            add(i18n::t("page-menu.link-window"), Action::Window);
         }
         // In a private window the entry above opens one.
         if !place.private {
-            add("page-menu.link-private", Action::PrivateWindow);
+            add(i18n::t("page-menu.link-private"), Action::PrivateWindow);
         }
     }
     if let Some(url) = target.image.as_deref().filter(|u| is_tab_url(u)) {
@@ -148,13 +148,15 @@ fn search_label(words: &str, search: &Search) -> String {
         text.truncate(text.trim_end().len());
         text.push('…');
     }
-    let args = |name| [("text", text.as_str()), ("name", name)];
+    let text = text.as_str();
     let label = match (search.engine, &search.custom) {
-        (Engine::Google, _) => i18n::tf("page-menu.search-google", &args("")),
-        (Engine::Bing, _) => i18n::tf("page-menu.search-bing", &args("")),
-        (Engine::Custom, Some(custom)) => i18n::tf("page-menu.search-custom", &args(custom.name())),
+        (Engine::Google, _) => i18n::tf("page-menu.search-google", &[("text", text)]),
+        (Engine::Bing, _) => i18n::tf("page-menu.search-bing", &[("text", text)]),
+        (Engine::Custom, Some(custom)) => {
+            i18n::tf("page-menu.search-custom", &[("text", text), ("name", custom.name())])
+        }
         // (The added engine chosen and none there searches DuckDuckGo.)
-        (Engine::DuckDuckGo | Engine::Custom, _) => i18n::tf("page-menu.search-duckduckgo", &args("")),
+        (Engine::DuckDuckGo | Engine::Custom, _) => i18n::tf("page-menu.search-duckduckgo", &[("text", text)]),
     };
     // A single `&` marks the letter after it as the entry's key.
     label.replace('&', "&&")

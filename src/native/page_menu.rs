@@ -2,6 +2,19 @@
 //! a right click, the Menu key or Shift+F10 in a web page. WebView2's own
 //! entries stay, but for "Open link in new window", which opened a tab: those
 //! of Taser's take its place. If anything fails the menu shows as it is then.
+//!
+//! Self-test checks:
+//! `page-menu-of-a-link-has-tasers-entries`,
+//! `page-menu-of-a-link-keeps-the-engines-but-its-new-window`,
+//! `page-menu-opens-a-link-in-a-tab-behind`,
+//! `page-menu-opens-a-link-beside-the-page`,
+//! `page-menu-of-a-selection-has-the-search-after-copy`,
+//! `page-menu-searches-for-the-selection-in-front`,
+//! `page-menu-opens-an-image-in-a-tab-behind`,
+//! `page-menu-of-a-pinned-tab-has-no-split-view`,
+//! `page-menu-opens-a-link-in-a-private-window`,
+//! `page-menu-opens-a-link-in-a-new-window`,
+//! `page-menu-of-a-script-link-has-no-entry-of-tasers`.
 
 use super::Proxy;
 use crate::app::UserEvent;
