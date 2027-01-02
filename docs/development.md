@@ -211,6 +211,9 @@ your PC: `cargo +1.90 check --workspace --all-targets --locked` (also with
    ARM PC, if one is at hand), check each with `gh attestation verify
    <file> --repo UtkukaanSCK/Taser-Browser`, then press "Publish
    release".
+5. If `site/` changed for this release, run the Website workflow
+   (`.github/workflows/site.yml`) on `master`: it puts the page on GitHub
+   Pages, and nothing else does.
 
 Never delete the GitHub account or the repository without first shipping a
 build that points elsewhere: Taser's update check asks for the repository
@@ -772,7 +775,9 @@ dependency, and the window and taskbar icons load that same resource.
 
 The README's banner and timing chart, and the architecture picture under
 "Layout" below (`docs/media/*.svg`, light and dark), are drawn the same way by
-`docs/media/make_media.py`.
+`docs/media/make_media.py`. It also writes `social.svg`, the picture a shared link
+shows; `social.png` is made from it in a browser, with the command at the top
+of the script.
 
 The README's screenshots (`docs/media/screenshot-light.png` and
 `screenshot-dark.png`) are taken from a real window by the self-test build,
@@ -1067,7 +1072,7 @@ language is a table, a `Language` variant and its cases in
 | `src/timing.rs` | opt-in startup milestones (`XB_TIMING`) |
 | `src/selftest.rs` | in-app scenario test (`--features selftest` only) |
 | `src/testhosts.rs`, `src/testhosts/tls.rs` | the self-test's test hosts: the browser arguments that map them, the http server, the TLS server on SChannel (`--features selftest` only) |
-| `site/` | the website, in English: `index.html`, `site.css` and `site.js`, copied by `site/build.py` into `site/dist/` (not committed) together with the app's own `ui/dist/app.css`; the code sample on the page is taken from `src/url_clean.rs` at build time; no packages, not part of the app |
+| `site/` | the website, in English: `index.html`, `site.css` and `site.js`, copied by `site/build.py` into `site/dist/` (not committed) together with the app's own `ui/dist/app.css` and `docs/media/social.png`, the picture shared links show; published by hand with `.github/workflows/site.yml`; the code sample on the page is taken from `src/url_clean.rs` at build time; no packages, not part of the app |
 | `ui/` | UI strip (HTML, vanilla JS, Tailwind source + build) |
 | `ui/js/i18n.js` | `xbT`: the pages' text by key from `strings.js`, with `{name}` places and counts; it has no classes, so no `@source` line |
 | `ui/overlay.html`, `ui/js/overlay.js` | overlay page: suggestion rows, history list and its recently closed tabs, launch question |

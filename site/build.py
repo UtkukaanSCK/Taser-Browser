@@ -57,6 +57,7 @@ def main():
         f.write(text)
     shutil.copyfile(os.path.join(ROOT, "ui", "dist", "app.css"), os.path.join(DIST, "app.css"))
     shutil.copyfile(ICO, os.path.join(DIST, "taser.ico"))
+    shutil.copyfile(os.path.join(ROOT, "docs", "media", "social.png"), os.path.join(DIST, "social.png"))
     with open(os.path.join(DIST, "icon.png"), "wb") as f:
         f.write(icon_png())
 

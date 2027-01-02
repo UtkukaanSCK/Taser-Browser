@@ -8,6 +8,12 @@ CSS inside the SVG (GitHub shows them in an <img>), honour
 prefers-reduced-motion, and use no fonts, scripts or links from outside (the
 app icon is embedded as a data: PNG).
 Deterministic: the same input gives the same bytes.
+
+It also writes social.svg, the picture a shared link shows (the website's
+og:image, and the repository's "Social preview" setting on GitHub). Those need
+a PNG, which a Chromium browser makes of it, from docs/media/:
+
+    msedge --headless --hide-scrollbars --window-size=1280,640 --screenshot=social.png social.svg
 """
 
 import base64
@@ -282,7 +288,30 @@ text{{font-family:{SANS}}}
 """
 
 
+def social(t):
+    """1280 x 640: what Taser is, and the README's own screenshot of it."""
+    W, H = 1280, 640
+    with open(os.path.join(HERE, "screenshot-light.png"), "rb") as f:
+        shot = base64.b64encode(f.read()).decode()
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="Taser, an open source web browser for Windows, written in Rust">
+<style>text{{font-family:{SANS}}}</style>
+<defs>
+<filter id="sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#000" flood-opacity="{t["shadow"]}"/></filter>
+<clipPath id="shot"><rect x="560" y="120" width="1000" height="548" rx="12"/></clipPath>
+</defs>
+<rect width="{W}" height="{H}" fill="{t["bg1"]}"/>
+{icon(72, 120, 96)}
+<text x="68" y="306" font-size="84" font-weight="700" letter-spacing="-2.5" fill="{t["ink"]}">Taser</text>
+<text font-size="34" fill="{t["ink"]}"><tspan x="72" y="372">An open source web</tspan><tspan x="72" y="416">browser for Windows,</tspan><tspan x="72" y="460">written in Rust</tspan></text>
+<rect x="560" y="120" width="1000" height="548" rx="12" fill="{t["surface"]}" filter="url(#sh)"/>
+<image x="560" y="120" width="1000" height="548" clip-path="url(#shot)" href="data:image/png;base64,{shot}"/>
+</svg>
+"""
+
+
 def main():
+    with open(os.path.join(HERE, "social.svg"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(social(THEMES["light"]))
     for name, fn in (("banner", banner), ("timing", timing), ("architecture", architecture)):
         for theme, pal in THEMES.items():
             path = os.path.join(HERE, f"{name}-{theme}.svg")

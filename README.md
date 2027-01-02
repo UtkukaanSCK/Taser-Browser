@@ -5,8 +5,15 @@
   <img alt="Taser: a light, minimal desktop browser in Rust on WebView2" src="docs/media/banner-light.svg" width="100%">
 </picture>
 
-**Light, minimal desktop browser in Rust on the system WebView (WebView2 on
-Windows), built with `wry` + `tao` only.**
+# Taser: a lightweight, open source web browser for Windows
+
+Written in Rust on the system WebView (WebView2), with tabs in a column or
+along the top, tab groups, containers, a reader view, tracking protection and
+Chrome extensions.
+
+**[Download for Windows](https://github.com/UtkukaanSCK/Taser-Browser/releases/latest/download/taser-setup.exe)**
+(Intel or AMD) ·
+[for ARM](https://github.com/UtkukaanSCK/Taser-Browser/releases/latest/download/taser-setup-arm64.exe)
 
 [![CI](https://github.com/UtkukaanSCK/Taser-Browser/actions/workflows/ci.yml/badge.svg)](https://github.com/UtkukaanSCK/Taser-Browser/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/UtkukaanSCK/Taser-Browser)](https://github.com/UtkukaanSCK/Taser-Browser/releases)
@@ -28,6 +35,26 @@ code-signed, so Windows SmartScreen may warn before it runs.
 ## Highlights
 
 <table>
+<tr>
+<td width="33%" valign="top">
+
+### 🗂️ Tabs in order
+Vertical tabs in a column on the left, or along the top. Named, coloured tab
+groups fold away, and tabs left unused go to sleep.
+</td>
+<td width="33%" valign="top">
+
+### 👥 Two accounts at once
+A container has its own cookies and sign-ins, so the same site can be open in
+Personal and in Work, signed in to both.
+</td>
+<td width="33%" valign="top">
+
+### 📖 Just the article
+A reader view shows a page's text alone. Picture in picture and full-page
+screenshots are in the menu.
+</td>
+</tr>
 <tr>
 <td width="33%" valign="top">
 

@@ -1,0 +1,37 @@
+# Publishes the website (site/) to GitHub Pages, at
+# https://utkukaansck.github.io/Taser-Browser/. Started by hand only ("Run
+# workflow" on its page), because the page names features: publish it once the
+# release that has them is out (docs/development.md "Releasing").
+# The repository's Settings > Pages must have "GitHub Actions" as the source.
+name: Website
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: website
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write # the deployment
+      id-token: write # proves to Pages that it comes from this workflow
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: python3 site/build.py
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site/dist
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
