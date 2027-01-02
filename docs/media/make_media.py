@@ -289,22 +289,59 @@ text{{font-family:{SANS}}}
 
 
 def social(t):
-    """1280 x 640: what Taser is, and the README's own screenshot of it."""
+    """1280 x 640: what Taser is, beside a plain drawing of its window with
+    whole tabs: a screenshot this size would have to be cut through them."""
     W, H = 1280, 640
-    with open(os.path.join(HERE, "screenshot-light.png"), "rb") as f:
-        shot = base64.b64encode(f.read()).decode()
+    x, y, w = 552, 112, 664
+    line = f'stroke="{t["ink"]}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"'
+    # The first two icons are the ones on the website's page (site/index.html).
+    train = '<rect width="16" height="16" rx="4" fill="#b3261e"/><path stroke="#fff" d="M5 4.5h6v5.5H5zM5 7.5h6M5.5 12.5l1-2m4 2-1-2"/>'
+    bed = '<rect width="16" height="16" rx="4" fill="#1a5fd0"/><path stroke="#fff" d="M3.5 5v6.5M3.5 9.5h9v2M12.5 9.5V8H7v1.5"/>'
+    tabs = ""
+    for i, (title, mark) in enumerate([("Trains", train), ("Hotels", bed), ("New tab", "")]):
+        tx, tw, last = x + 8 + i * 138, 138 + i // 2 * 32, i == 2
+        if last:
+            tabs += f'<path d="M{tx} {y + 56}v-34a10 10 0 0 1 10-10h{tw - 20}a10 10 0 0 1 10 10v34z" fill="{t["surface"]}"/>'
+            tabs += icon(tx + 16, y + 23, 22)
+            tabs += f'<path d="M{tx + tw - 26} {y + 30}l8 8m0-8l-8 8" {line}/>'
+        else:
+            tabs += f'<g transform="translate({tx + 16} {y + 23}) scale(1.375)" fill="none" stroke-linecap="round" stroke-linejoin="round">{mark}</g>'
+        tabs += f'<text x="{tx + 47}" y="{y + 40}" font-size="17" font-weight="{600 if last else 400}" fill="{t["ink"] if last else t["muted"]}">{title}</text>'
+    cy, mid = y + 84, x + w / 2
+    sites = "".join(
+        f'<circle cx="{mid + (i - 1.5) * 104}" cy="{y + 400}" r="30" fill="{c}"/>'
+        f'<text x="{mid + (i - 1.5) * 104}" y="{y + 408}" text-anchor="middle" font-size="23" font-weight="600" fill="#fff">{n}</text>'
+        for i, (n, c) in enumerate([("M", "#7b2fbf"), ("B", "#18682f"), ("N", "#8a5b00"), ("K", "#a8145a")])
+    )
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="Taser, an open source web browser for Windows, written in Rust">
 <style>text{{font-family:{SANS}}}</style>
 <defs>
 <filter id="sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#000" flood-opacity="{t["shadow"]}"/></filter>
-<clipPath id="shot"><rect x="560" y="120" width="1000" height="548" rx="12"/></clipPath>
+<clipPath id="window"><rect x="{x}" y="{y}" width="{w}" height="600" rx="14"/></clipPath>
 </defs>
-<rect width="{W}" height="{H}" fill="{t["bg1"]}"/>
+<rect width="{W}" height="{H}" fill="{t["bg0"]}"/>
 {icon(72, 120, 96)}
 <text x="68" y="306" font-size="84" font-weight="700" letter-spacing="-2.5" fill="{t["ink"]}">Taser</text>
 <text font-size="34" fill="{t["ink"]}"><tspan x="72" y="372">An open source web</tspan><tspan x="72" y="416">browser for Windows,</tspan><tspan x="72" y="460">written in Rust</tspan></text>
-<rect x="560" y="120" width="1000" height="548" rx="12" fill="{t["surface"]}" filter="url(#sh)"/>
-<image x="560" y="120" width="1000" height="548" clip-path="url(#shot)" href="data:image/png;base64,{shot}"/>
+<rect x="{x}" y="{y}" width="{w}" height="600" rx="14" fill="{t["surface"]}" filter="url(#sh)"/>
+<g clip-path="url(#window)">
+<rect x="{x}" y="{y}" width="{w}" height="56" fill="{t["strip"]}"/>
+{tabs}
+<path d="M{x + 472} {y + 34}h14m-7-7v14" {line}/>
+<path d="M{x + w - 126} {y + 34}h12M{x + w - 82} {y + 28}h12v12h-12zM{x + w - 38} {y + 28}l12 12m0-12l-12 12" {line}/>
+<path d="M{x + 40} {cy}h-16m7-7l-7 7 7 7" {line}/>
+<path d="M{x + 64} {cy}h16m-7-7l7 7-7 7" {line} opacity=".4"/>
+<rect x="{x + 104}" y="{cy - 19}" width="{w - 168}" height="38" rx="10" fill="{t["hover"]}"/>
+<text x="{x + 122}" y="{cy + 6}" font-size="17" fill="{t["muted"]}">Search or enter address</text>
+<path d="M{x + w - 40} {cy - 6}h16m-16 6h16m-16 6h16" {line}/>
+<line x1="{x}" x2="{x + w}" y1="{y + 112}" y2="{y + 112}" stroke="{t["line"]}"/>
+<text x="{mid}" y="{y + 234}" text-anchor="middle" font-size="60" font-weight="700" letter-spacing="-1.5" fill="{t["ink"]}">Taser</text>
+<rect x="{mid - 230}" y="{y + 272}" width="460" height="56" rx="28" fill="{t["bg0"]}" stroke="{t["line"]}"/>
+<path d="M{mid - 190} {y + 305}l7 7M{mid - 203} {y + 298}a8 8 0 1 0 16 0a8 8 0 1 0 -16 0" {line}/>
+<text x="{mid - 166}" y="{y + 306}" font-size="19" fill="{t["muted"]}">Search or enter address</text>
+{sites}
+</g>
+<rect x="{x}" y="{y}" width="{w}" height="600" rx="14" fill="none" stroke="{t["line"]}"/>
 </svg>
 """
 
