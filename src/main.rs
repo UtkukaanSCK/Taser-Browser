@@ -63,6 +63,8 @@ mod settings;
 mod shortcut_page;
 mod site_info;
 mod site_list;
+#[cfg(windows)]
+mod site_probe;
 mod siteicons;
 mod sleep;
 mod split_view;
@@ -379,6 +381,8 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
     // The download folder is the content profile's: set through a tab.
     settings::apply(&mut app);
     timing::mark("first-tab-created");
+    #[cfg(windows)]
+    site_probe::start(event_loop.create_proxy());
 
     #[cfg(feature = "selftest")]
     selftest::start(event_loop.create_proxy());

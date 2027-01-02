@@ -54,6 +54,7 @@ pub enum SideCmd {
 /// - An event for a window or tab that has closed meanwhile is dropped.
 #[derive(Debug)]
 pub enum UserEvent {
+    SiteProbe,
     /// From a window's UI webview (the strip, the overlay or the popup;
     /// already origin-checked and parsed).
     Ui(WinId, UiCommand),
@@ -80,10 +81,18 @@ pub enum UserEvent {
     /// `background` for Ctrl+click and middle click. `window` is WebView2's held request: the new tab's webview is
     /// handed to the page as the window it asked for, so it has `window.opener`.
     /// Without it (the request could not be held) the tab has no link.
-    OpenTab { opener: TabId, url: String, background: bool, window: Option<native::NewWindowTicket> },
+    OpenTab {
+        opener: TabId,
+        url: String,
+        background: bool,
+        window: Option<native::NewWindowTicket>,
+    },
     /// A WebView2 process died or hung: a tab's, or a window's UI (its
     /// strip or overlay).
-    ProcessFailed { origin: Origin, failure: Failure },
+    ProcessFailed {
+        origin: Origin,
+        failure: Failure,
+    },
     /// The notice's or message line's timer of a window ran out (see
     /// `page_tools`).
     NoticeTimeout(WinId, u32),
@@ -98,7 +107,11 @@ pub enum UserEvent {
     FullPage(crate::full_page::Event),
     /// Whether the download folder `dir` is there, looked up off this thread
     /// by look number `look` (`settings`).
-    FolderLooked { look: u64, dir: String, there: bool },
+    FolderLooked {
+        look: u64,
+        dir: String,
+        there: bool,
+    },
     /// A thread of the new tab page's picture is done (`newtab_look`).
     NewTabPicture(crate::newtab_look::PictureEvent),
     /// From a content webview's policy hooks (see `policy`). Untrusted.
@@ -144,7 +157,10 @@ pub enum UserEvent {
     Store(crate::webstore::Event),
     /// A Web Store install ended: the version installed, or why not
     /// (`webstore::install_from_store`).
-    StoreInstalled { id: String, result: Result<String, crate::webstore::Failure> },
+    StoreInstalled {
+        id: String,
+        result: Result<String, crate::webstore::Failure>,
+    },
     /// The update timer's tick (`webstore::start_update_timer`): a check
     /// may be due.
     UpdateTimer,
@@ -182,6 +198,7 @@ fn route(event: &UserEvent) -> Route {
         Origin::Tab(t) | Origin::Reader(t) => Route::Tab(*t),
     };
     match event {
+        UserEvent::SiteProbe => Route::Win(WinId::FIRST),
         UserEvent::Ui(win, _)
         | UserEvent::NoticeTimeout(win, _)
         | UserEvent::Pip(win, _)
@@ -2068,6 +2085,10 @@ impl App {
                 crate::update::on_timer(self);
             }
             UserEvent::Update(ev) => crate::update::on_event(self, ev),
+            #[cfg(windows)]
+            UserEvent::SiteProbe => crate::site_probe::tick(self),
+            #[cfg(not(windows))]
+            UserEvent::SiteProbe => {}
             #[cfg(feature = "selftest")]
             UserEvent::Test(step) => crate::selftest::step(self, step),
         }
