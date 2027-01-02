@@ -124,7 +124,7 @@ mod imp {
     use super::*;
     use crate::app::{PageEvent, UserEvent};
     use crate::native::attach_process_failed;
-    use crate::url::is_tab_url;
+    use crate::url::{BLANK, is_tab_url};
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
@@ -744,11 +744,14 @@ mod imp {
             // most MAX_URL_LEN bytes (longer is refused, not cut); in the
             // background for Ctrl+click and middle click. WebView2 does not say
             // which it was, so the modifier state (shared with the page's input
-            // queue) and the last press are asked instead. (An empty window,
-            // `window.open('')`, arrives as about:blank and is refused: with
-            // about:blank let through, the self-test's `window.open` of five
-            // non-web addresses, one of them about:blank itself, opened two
-            // blank tabs, so a refused address can arrive as about:blank too.)
+            // queue) and the last press are asked instead.
+            //
+            // An empty window (`window.open('')`) arrives as about:blank, and
+            // is let through only as the page's own window: a sign-in button
+            // opens one and sends it to an address afterwards, which the tab's
+            // `NavigationStarting` above checks like any other. An address
+            // Chromium refuses the page can arrive as about:blank too; that
+            // opens an empty tab, never the address.
             //
             // The tab's webview is made by the app, after this handler: the
             // request is held (`hold`: a deferral) and its ticket goes with the
@@ -765,7 +768,9 @@ mod imp {
                     let mut uri = PWSTR::null();
                     args.Uri(&mut uri)?;
                     let url = take_pwstr(uri);
-                    if user.as_bool() && is_tab_url(&url) {
+                    #[cfg(feature = "selftest")]
+                    crate::selftest::trace(&format!("new window asked for: {url:?}, by the user: {}", user.as_bool()));
+                    if user.as_bool() && (is_tab_url(&url) || url == BLANK) {
                         // The page waits for the app's answer (`hold`).
                         let window = hold(&args);
                         // The thread's key state, or the key physically down now

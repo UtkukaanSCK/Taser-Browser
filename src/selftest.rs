@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1752;
+const EXPECTED_CHECKS: u32 = 1768;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1269;
+const FINAL_STEP: u32 = 1277;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -130,7 +130,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "webrtc", first: 1185, last: 1189, needs_overlay: false, checks: 5 },
     Suite { name: "split-view", first: 1190, last: 1244, needs_overlay: true, checks: 46 },
     Suite { name: "identity", first: 1245, last: 1251, needs_overlay: false, checks: 10 },
-    Suite { name: "workspaces", first: 1252, last: 1269, needs_overlay: true, checks: 19 },
+    Suite { name: "empty-windows", first: 1252, last: 1259, needs_overlay: false, checks: 15 },
+    Suite { name: "workspaces", first: 1260, last: 1277, needs_overlay: true, checks: 20 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1620,24 +1621,32 @@ const DELAYS: &[u64] = &[
     900, // 1249 the same page in it (gate: its new tab page)
     900, // 1250 what it is told there (gate: the page loaded)
     900, // 1251 one window again, two tabs (gate: scripts answered)
-    300, // 1252 two tabs (gate: idle)
-    300, // 1253 the strip without workspaces; the menu (gate: both loaded)
-    300, // 1254 its "Workspaces" (gate: the menu up)
-    300, // 1255 check the panel; "New workspace" (gate: the panel up)
-    500, // 1256 check the new one; name it (gate: the name field has the focus)
-    300, // 1257 Enter (gate: named)
-    500, // 1258 check the others' tabs are hidden; the shortcut (gate: the strip drawn)
-    500, // 1259 check they are back; the tab menu (gate: the strip drawn)
-    300, // 1260 "Move to workspace" (gate: the tab menu is up)
-    500, // 1261 check it moved; save and restore (gate: the strip drawn)
-    300, // 1262 the strip's button (gate: restored and loaded)
-    300, // 1263 check the rows; the second one (gate: the panel up)
-    500, // 1264 check its tab is shown; close it (gate: loaded)
-    500, // 1265 check a new one is there; the panel again (gate: the strip drawn)
-    300, // 1266 "Delete this workspace" (gate: the panel up)
-    300, // 1267 check nothing closed yet; "yes" (gate: the question is drawn)
-    500, // 1268 check only its tabs went; a second tab (gate: the strip drawn)
-    900, // 1269 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 1252 one tab; the two popup servers; the opener page (gate: one window, idle)
+    300, // 1253 check an empty window without a click is refused; open one (gate: the page loaded)
+    300, // 1254 check the empty tab is the page's window; send it to an address (gate: the tab there, idle)
+    300, // 1255 check its page is there and linked; tell it to close (gate: its page in, its message in)
+    300, // 1256 check the opener is back; an empty window sent to an address privacy cleans (gate: tab gone)
+    300, // 1257 check the cleaned address; an empty window that cannot be held (gate: the cleaned page loaded)
+    300, // 1258 check null and no tab; an address no page may open (gate: the page's `window.open` answered)
+    300, // 1259 check it opened nothing, or an empty tab (gate: the page's `window.open` answered)
+    300, // 1260 two tabs (gate: idle)
+    300, // 1261 the strip without workspaces; the menu (gate: both loaded)
+    300, // 1262 its "Workspaces" (gate: the menu up)
+    300, // 1263 check the panel; "New workspace" (gate: the panel up)
+    500, // 1264 check the new one; name it (gate: the name field has the focus)
+    300, // 1265 Enter (gate: named)
+    500, // 1266 check the others' tabs are hidden; the shortcut (gate: the strip drawn)
+    500, // 1267 check they are back; the tab menu (gate: the strip drawn)
+    300, // 1268 "Move to workspace" (gate: the tab menu is up)
+    500, // 1269 check it moved; save and restore (gate: the strip drawn)
+    300, // 1270 the strip's button (gate: restored and loaded)
+    300, // 1271 check the rows; the second one (gate: the panel up)
+    500, // 1272 check its tab is shown; close it (gate: loaded)
+    500, // 1273 check a new one is there; the panel again (gate: the strip drawn)
+    300, // 1274 "Delete this workspace" (gate: the panel up)
+    300, // 1275 check nothing closed yet; "yes" (gate: the question is drawn)
+    500, // 1276 check only its tabs went; a second tab (gate: the strip drawn)
+    900, // 1277 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -1988,7 +1997,7 @@ fn recall(key: &'static str) -> i64 {
 /// URLs the gesture page tries to open; only the last is a web URL.
 const GESTURE_URLS: [&str; 6] = [
     "file:///C:/Windows/win.ini",
-    "about:blank",
+    "data:text/plain,hi",
     "data:text/html,hi",
     "xb://ui/index.html",
     "ftp://example.com/",
@@ -4347,6 +4356,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| webrtc_gate(n))
                 .or_else(|| split_view_gate(n))
                 .or_else(|| identity_gate(n))
+                .or_else(|| empty_windows_gate(n))
                 .or_else(|| workspaces_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
@@ -12441,7 +12451,8 @@ fn run(app: &mut App, n: u32) {
         1185..=1189 => webrtc_step(app, n),
         1190..=1244 => split_view_step(app, n),
         1245..=1251 => identity_step(app, n),
-        1252..=1268 => workspaces_step(app, n),
+        1252..=1259 => empty_windows_step(app, n),
+        1260..=1276 => workspaces_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -16452,9 +16463,11 @@ fn newtab_icons_step(app: &mut App, n: u32) {
 
 /// The page that opens windows (`/opener?peer=PORT`: the other server's
 /// port). A click on it opens the window with features; `__open` opens the
-/// others; every message it gets is kept in `__msgs` with the sender's origin
+/// others (`empty` one with no address, which the steps then send somewhere);
+/// every message it gets is kept in `__msgs` with the sender's origin
 /// and whether the sender is the window `window.open` returned. Its load-time
-/// script opens a window without a click: that is refused and returns null.
+/// script opens a window without a click, and an empty one: both are refused and
+/// return null.
 const POPUP_OPENER_PAGE: &str = r#"<!doctype html><title>Opener</title><body style="margin:0">
 <button style="position:fixed;left:0;top:0;width:100%;height:50%;font-size:40px">open</button>
 <iframe id=f style="position:fixed;left:0;top:50%;width:100%;height:50%;border:0"></iframe>
@@ -16471,10 +16484,13 @@ window.__open = function (how) {
   else if (how === 'noopener') window.__ret = String(window.open(child + '?noopener', '_blank', 'noopener'));
   else if (how === 'utm') window.__ret = String(window.open(child + '?keep=1&utm_source=a', 'xbutm'));
   else if (how === 'plain') window.__ret = String(window.open(child + '?plain', 'xbplain'));
+  else if (how === 'empty') { window.__w = window.open('', 'xbempty', 'width=480,height=640'); window.__ret = window.__w ? 'window' : 'null'; }
+  else if (how === 'file') window.__ret = window.open('file:///C:/Windows/win.ini', 'xbfile') ? 'window' : 'null';
   else if (how === 'hang') window.__w = window.open(child.replace('/child', '/hang'), 'xbhang');
 };
 document.querySelector('button').onclick = function () { window.__open('features'); };
 window.__auto = String(window.open(child + '?auto', 'xbauto'));
+window.__autoEmpty = String(window.open('', 'xbautoempty'));
 document.getElementById('f').src = child.replace('/child', '/frame');
 </script>"#;
 
@@ -29036,44 +29052,44 @@ fn workspaces_gate(n: u32) -> Option<Gate> {
     };
     let drawn = |app: fn(&App) -> bool, ok: fn(&str) -> bool| Gate::app(app).and(spaces_drawn(ok));
     Some(match n {
-        1252 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
-        1253 => Gate::app(|app| {
+        1260 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        1261 => Gate::app(|app| {
             let (a, b) = (recalled_tab("space-a"), recalled_tab("space-b"));
             tab_loaded(app, a, SPACE_A) && tab_loaded(app, b, SPACE_B) && answered()
         }),
-        1254 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
-        1255 => panel(|r| field(r, "up") == "true" && field(r, "focus") == "w-new"),
-        1256 => panel(|r| field(r, "focus") == "w-name" && field(r, "rows").contains('|')),
-        1257 => Gate::app(|app| space_name(app) == "Work" && answered()),
-        1258 => drawn(
+        1262 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
+        1263 => panel(|r| field(r, "up") == "true" && field(r, "focus") == "w-new"),
+        1264 => panel(|r| field(r, "focus") == "w-name" && field(r, "rows").contains('|')),
+        1265 => Gate::app(|app| space_name(app) == "Work" && answered()),
+        1266 => drawn(
             |app| overlay_closed(app) && idle(app) && answered(),
             |r| field(r, "name") == "Work" && field(r, "tabs") == "1",
         ),
-        1259 => drawn(
+        1267 => drawn(
             |app| app.win().tabs.active() == Some(recalled_tab("space-a")) && answered(),
             |r| field(r, "name") == "Workspace 1" && field(r, "tabs") == "2",
         ),
-        1260 => Gate::app(|app| tab_menu_up(app, "space-b") && answered()),
-        1261 => drawn(|app| overlay_closed(app) && answered(), |r| field(r, "tabs") == "1"),
-        1262 => drawn(
+        1268 => Gate::app(|app| tab_menu_up(app, "space-b") && answered()),
+        1269 => drawn(|app| overlay_closed(app) && answered(), |r| field(r, "tabs") == "1"),
+        1270 => drawn(
             |app| loaded(app, SPACE_A) && answered(),
             |r| field(r, "name") == "Workspace 1" && field(r, "tabs") == "1",
         ),
-        1263 => panel(|r| field(r, "focus").is_empty() && field(r, "rows").contains('|')),
-        1264 => drawn(
+        1271 => panel(|r| field(r, "focus").is_empty() && field(r, "rows").contains('|')),
+        1272 => drawn(
             |app| overlay_closed(app) && loaded(app, SPACE_B) && answered(),
             |r| field(r, "name") == "Work" && field(r, "tabs") == "1",
         ),
-        1265 => drawn(
+        1273 => drawn(
             |app| active_url(app) == crate::url::BLANK && idle(app) && answered(),
             |r| field(r, "name") == "Work" && field(r, "tabs") == "1",
         ),
-        1266 => panel(|r| field(r, "rows").contains("*Work:2 tabs")),
-        1267 => Gate::app(|app| overlay_shows(app, Mode::CloseAsk) && answered()).and(in_overlay(
+        1274 => panel(|r| field(r, "rows").contains("*Work:2 tabs")),
+        1275 => Gate::app(|app| overlay_shows(app, Mode::CloseAsk) && answered()).and(in_overlay(
             || CLOSE_ASK_JS.to_string(),
             |r| field(r, "shown") == "true" && field(r, "focus") == "ca-no",
         )),
-        1268 => drawn(
+        1276 => drawn(
             |app| overlay_closed(app) && !app.win().tabs.has_spaces() && idle(app) && answered(),
             |r| field(r, "name") == "none" && field(r, "tabs") == "1",
         ),
@@ -29086,7 +29102,7 @@ fn workspaces_step(app: &mut App, n: u32) {
     app.wins.select(WinId::FIRST);
     let (a, b) = (recalled_tab("space-a"), recalled_tab("space-b"));
     match n {
-        1252 => {
+        1260 => {
             crate::overlay::close(app);
             app.foreground = None;
             close_settings(app);
@@ -29098,7 +29114,7 @@ fn workspaces_step(app: &mut App, n: u32) {
             remember("space-a", a.map_or(-1, i64::from));
             remember("space-b", i64::from(b));
         }
-        1253 => {
+        1261 => {
             app.activate(a);
             // Gone if the page is ever loaded again.
             page_js(app, "window.__space = 1");
@@ -29108,15 +29124,15 @@ fn workspaces_step(app: &mut App, n: u32) {
             });
             ui_js(app, "document.getElementById('menu-btn').click()");
         }
-        1254 => overlay_click(app, "[data-item=workspaces]"),
-        1255 => {
+        1262 => overlay_click(app, "[data-item=workspaces]"),
+        1263 => {
             overlay_eval(app, "workspaces-panel-says-what-they-are-at-first", SPACES_PANEL_JS, |r| {
                 let good = field(&r, "rows").is_empty() && field(&r, "note") == "true";
                 check("workspaces-panel-says-what-they-are-at-first", good && field(&r, "delete") == "false", &r);
             });
             overlay_click(app, "#w-new");
         }
-        1256 => {
+        1264 => {
             let want = [vec![SPACE_A.to_owned(), SPACE_B.to_owned()], vec![crate::url::BLANK.to_owned()]];
             let list = space_list(app);
             let shown = space_name(app) == "Workspace 2" && app.win().tabs.len() == 1;
@@ -29135,12 +29151,12 @@ fn workspaces_step(app: &mut App, n: u32) {
                  n.dispatchEvent(new InputEvent('input', { bubbles: true })); })()",
             );
         }
-        1257 => overlay_js(
+        1265 => overlay_js(
             app,
             "document.getElementById('w-name').dispatchEvent(new KeyboardEvent('keydown', \
              { key: 'Enter', bubbles: true, cancelable: true }))",
         ),
-        1258 => {
+        1266 => {
             let hidden = |id: TabId| app.view(id).is_some_and(|v| !visible(v));
             let (one, two) = (hidden(a), hidden(b));
             check(
@@ -29148,9 +29164,23 @@ fn workspaces_step(app: &mut App, n: u32) {
                 one && two && only_active_visible(app),
                 format!("open and hidden: {one}, {two}; {}", app.win().tabs.to_json()),
             );
+            // A page out of sight asks for a window.
+            let url = "https://example.com/?space-c".to_string();
+            app.handle(UserEvent::OpenTab { opener: a, url, background: false, window: None });
+            let tabs = &app.win().tabs;
+            let of = tabs.spaces().find(|(s, _)| tabs.space_tabs(s.id).contains(&a)).map(|(s, _)| s.id);
+            let its = of.map(|id| tabs.space_tabs(id)).unwrap_or_default();
+            check(
+                "workspaces-a-tab-a-hidden-page-opens-stays-with-it",
+                its.len() == 3 && space_name(app) == "Work" && tabs.len() == 1 && only_active_visible(app),
+                format!("{:?}", space_list(app)),
+            );
+            for id in its.into_iter().filter(|id| ![a, b].contains(id)) {
+                app.close_tab(id, false);
+            }
             app.handle(UserEvent::Shortcut(here(app), Shortcut::PrevSpace));
         }
-        1259 => {
+        1267 => {
             let strip = app.win().tabs.space_shown().map(|s| s.id).map(|id| app.win().tabs.space_tabs(id));
             check(
                 "workspaces-the-shortcut-brings-the-others-tabs-back",
@@ -29162,14 +29192,14 @@ fn workspaces_step(app: &mut App, n: u32) {
             });
             tab_context_menu(app, b);
         }
-        1260 => {
+        1268 => {
             overlay_eval(app, "workspaces-the-tab-menu-offers-the-other", SPACES_MENU_JS, |r| {
                 let good = field(&r, "new") == "true" && field(&r, "to") == "Move to workspace: Work";
                 check("workspaces-the-tab-menu-offers-the-other", good, &r);
             });
             overlay_click(app, "#t-space-add button");
         }
-        1261 => {
+        1269 => {
             let list = space_list(app);
             let want = [vec![SPACE_A.to_owned()], vec![crate::url::BLANK.to_owned(), SPACE_B.to_owned()]];
             check(
@@ -29179,20 +29209,20 @@ fn workspaces_step(app: &mut App, n: u32) {
             );
             restore_saved_spaces(app);
         }
-        1262 => ui_js(app, "document.getElementById('spaces-btn').click()"),
-        1263 => {
+        1270 => ui_js(app, "document.getElementById('spaces-btn').click()"),
+        1271 => {
             overlay_eval(app, "workspaces-the-panel-lists-them", SPACES_PANEL_JS, |r| {
                 let good = field(&r, "rows") == "*Workspace 1:1 tab|Work:1 tab" && field(&r, "note") == "false";
                 check("workspaces-the-panel-lists-them", good, &r);
             });
             overlay_click(app, "#w-list button:nth-child(2)");
         }
-        1264 => {
+        1272 => {
             let good = app.win().tabs.active() == Some(b) && only_active_visible(app);
             check("workspaces-a-row-shows-its-tabs", good, app.win().tabs.to_json());
             app.handle(UserEvent::Shortcut(here(app), Shortcut::CloseTab));
         }
-        1265 => {
+        1273 => {
             check(
                 "workspaces-closing-the-last-tab-leaves-a-new-one",
                 !app.quit && app.win().tabs.len() == 1 && app.win().tabs.spaces().count() == 2,
@@ -29202,13 +29232,13 @@ fn workspaces_step(app: &mut App, n: u32) {
             app.add_tab(SPACE_B, crate::tabs::Placement::End);
             ui_js(app, "document.getElementById('spaces-btn').click()");
         }
-        1266 => overlay_click(app, "#w-delete"),
-        1267 => {
+        1274 => overlay_click(app, "#w-delete"),
+        1275 => {
             let all = app.win().tabs.total();
             check("workspaces-deleting-one-asks-first", all == 3, format!("{all} tabs, {:?}", space_list(app)));
             overlay_click(app, "#ca-yes");
         }
-        1268 => {
+        1276 => {
             check(
                 "workspaces-deleting-one-closes-its-tabs-only",
                 tab_order(app) == [a] && app.wins.len() == 1 && !app.quit,
@@ -29725,6 +29755,169 @@ fn identity_step(app: &mut App, n: u32) {
     }
 }
 
+// ---- Windows a page opens empty and sends to an address (suite `empty-windows`) ----
+// The pages and servers are those of the suite `popups`.
+
+fn empty_windows_gate(n: u32) -> Option<Gate> {
+    let opened = |app: &App| {
+        app.win().tabs.len() as i64 == recall("pop-len") + 1
+            && app.win().tabs.active() != Some(recall("pop-opener") as TabId)
+            && idle(app)
+    };
+    let returned = || Script { view: popup_opener_view, js: || "window.__ret".to_string(), ok: |r| r != "none" };
+    Some(match n {
+        1252 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        1253 => Gate::app(|app| loaded(app, &popup_url_a("/opener"))),
+        1254 => Gate::app(opened).and(returned()),
+        1255 => Gate::app(|app| loaded(app, &popup_url_b("/child?empty"))).and(popup_said_hello()),
+        1256 => popup_closed_gate(),
+        1257 => Gate::app(|app| loaded(app, &popup_url_b("/child?keep=2"))),
+        1258 | 1259 => Gate::app(|app| idle(app) && answered()).and(returned()),
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+fn empty_windows_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    let opener = recall("pop-opener") as TabId;
+    let len = recall("pop-len") as usize;
+    match n {
+        1252 => {
+            app.foreground = None;
+            crate::overlay::close(app);
+            close_settings(app);
+            close_extra_tabs(app);
+            let (a, b) = (serve_popup_pages(), serve_popup_pages());
+            check("empty-window-test-servers-started", a.is_some() && b.is_some(), format!("{a:?} {b:?}"));
+            remember("pop-a", a.map_or(0, i64::from));
+            remember("pop-b", b.map_or(0, i64::from));
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(popup_opener_url())));
+        }
+        1253 => {
+            let Some(tab) = app.win().tabs.active() else { return };
+            remember("pop-opener", i64::from(tab));
+            remember("pop-len", app.win().tabs.len() as i64);
+            let tabs_ok = app.win().tabs.len() == 1;
+            eval(app.view(tab), "empty-window-without-a-click-is-refused", "window.__autoEmpty", move |r| {
+                check("empty-window-without-a-click-is-refused", r == "null" && tabs_ok, &r);
+            });
+            page_js(app, "window.__open('empty')");
+        }
+        1254 => {
+            let popup = app.win().tabs.active();
+            remember("pop-tab", popup.map_or(0, i64::from));
+            check(
+                "empty-window-is-a-tab-of-its-opener",
+                popup.and_then(|id| app.win().tabs.get(id)).is_some_and(|t| {
+                    t.opener == Some(opener) && t.url == crate::url::BLANK && !t.new_tab_page && !t.loading
+                }),
+                app.win().tabs.to_json(),
+            );
+            check(
+                "empty-window-is-hardened-like-any-tab",
+                app.active_view().and_then(crate::native::host_bridge) == Some((false, false)),
+                format!("{:?}", app.active_view().and_then(crate::native::host_bridge)),
+            );
+            // "Please wait", as such a page writes, then the address.
+            eval(
+                app.view(opener),
+                "empty-window-is-the-openers-to-fill",
+                "window.__w.document.body.textContent = 'wait'; \
+                 const was = window.__w.location.href + ';' + window.__w.document.body.textContent; \
+                 window.__w.location = child + '?empty'; was",
+                |r| check("empty-window-is-the-openers-to-fill", r == "about:blank;wait", &r),
+            );
+        }
+        1255 => {
+            check(
+                "empty-window-goes-where-its-opener-sends-it",
+                app.win().tabs.active() == Some(recall("pop-tab") as TabId)
+                    && app.win().tabs.len() == len + 1
+                    && active_url(app) == popup_url_b("/child?empty"),
+                app.win().tabs.to_json(),
+            );
+            eval(app.view(opener), "empty-window-posts-back-to-its-opener", "window.__msgs[0]", |r| {
+                check(
+                    "empty-window-posts-back-to-its-opener",
+                    r.contains(r#""hello":true"#) && r.contains(r#""name":"xbempty""#) && r.contains(r#""same":true"#),
+                    &r,
+                );
+            });
+            page_eval(
+                app,
+                "empty-window-ran-the-tabs-start-up-script",
+                "typeof navigator.keyboard + ';' + typeof (navigator.keyboard && navigator.keyboard.lock)",
+                |r| check("empty-window-ran-the-tabs-start-up-script", r == "object;undefined", &r),
+            );
+            page_eval(app, "empty-window-is-told-the-browser-is-taser", IDENTITY_JS, |r| {
+                check_identity("empty-window-is-told-the-browser-is-taser", &r);
+            });
+            eval(
+                app.view(opener),
+                "empty-window-is-told-to-close",
+                "window.__w.postMessage('bye', '*'); 'sent'",
+                |r| {
+                    check("empty-window-is-told-to-close", r == "sent", &r);
+                },
+            );
+        }
+        1256 => {
+            check(
+                "empty-window-closing-returns-to-its-opener",
+                app.win().tabs.len() == len && app.win().tabs.active() == Some(opener) && only_active_visible(app),
+                app.win().tabs.to_json(),
+            );
+            // On here whatever the suites before left; put back in the next step.
+            crate::privacy::set(app.settings.value.https_only, true, app.settings.value.gpc);
+            page_js(
+                app,
+                "window.__msgs.length = 0; window.__open('empty'); \
+                 window.__w.location = child + '?keep=2&utm_source=a'",
+            );
+        }
+        1257 => {
+            let s = &app.settings.value;
+            crate::privacy::set(s.https_only, s.strip_params, s.gpc);
+            check(
+                "empty-window-sent-to-a-tracking-address-shows-the-cleaned-one",
+                active_url(app) == popup_url_b("/child?keep=2") && app.win().tabs.len() == len + 1,
+                active_url(app),
+            );
+            let hits: Vec<String> = popup_hits().iter().filter(|t| t.contains("keep=2")).cloned().collect();
+            log(&format!("INFO empty-window requests {hits:?}"));
+            eval(app.view(opener), "empty-window-stays-linked-when-cleaned", "String(window.__msgs)", |r| {
+                check("empty-window-stays-linked-when-cleaned", r.contains(r#""q":"?keep=2""#), &r);
+            });
+            close_extra_tabs(app);
+            crate::native::override_held_max(Some(0));
+            page_js(app, "window.__ret = 'none'; window.__open('empty')");
+        }
+        1258 => {
+            crate::native::override_held_max(None);
+            let tabs_ok = app.win().tabs.len() == len;
+            eval(app.view(opener), "empty-window-with-no-room-is-refused", "window.__ret", move |r| {
+                check("empty-window-with-no-room-is-refused", r == "null" && tabs_ok, &r);
+            });
+            page_js(app, "window.__ret = 'none'; window.__open('file')");
+        }
+        1259 => {
+            // Chromium may turn the address it refuses the page into a blank one.
+            let tabs = &app.win().tabs;
+            let empty = |id: TabId| tabs.get(id).is_some_and(|t| t.address() == crate::url::BLANK);
+            check(
+                "empty-window-is-the-most-a-refused-address-opens",
+                tabs.len() == len || (tabs.len() == len + 1 && tabs.ids().skip(1).all(empty)),
+                tabs.to_json(),
+            );
+            close_extra_tabs(app);
+            // Two tabs for the finale.
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -29925,7 +30118,7 @@ mod tests {
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
         let plan = plan_for(&parse_suites(Some("workspaces,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1252..=FINAL_STEP).collect();
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1260..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
