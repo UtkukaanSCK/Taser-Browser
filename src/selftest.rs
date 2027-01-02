@@ -29778,7 +29778,12 @@ fn page_menu_step(app: &mut App, n: u32) {
             check(
                 "page-menu-opens-an-image-in-a-tab-behind",
                 active == Some(first) && opened_from_first && page_menu_has(&[crate::i18n::t("page-menu.image-tab")]),
-                format!("{:?}; {}", crate::native::page_menu_probe::offered(), tab_summary(app)),
+                format!(
+                    "on {}: {:?}; {}",
+                    crate::native::page_menu_probe::last_target(),
+                    crate::native::page_menu_probe::offered(),
+                    tab_summary(app)
+                ),
             );
             close_extra_tabs(app);
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Strip(crate::strip::StripCmd::TogglePin(first))));
