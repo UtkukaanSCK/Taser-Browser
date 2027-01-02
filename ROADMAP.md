@@ -4,7 +4,7 @@ This page says what Taser is working towards and why, from the 0.3.0 release onw
 Each theme names an outcome first; the tasks under it are candidates, not promises.
 To propose a change, open an issue and say which outcome it serves.
 
-Last reviewed: 24 Dec 2026
+Last reviewed: 2 Jan 2027
 
 ## Principles
 
@@ -157,7 +157,7 @@ The unticked tasks below did not make 0.5.0 and stay open for a later release.
 - [x] Probe a downloaded `.exe` and a file SmartScreen flags with the flyout hidden, before the list is built: WebView2 does wait for a decision the list cannot give, for an unknown or flagged `.exe`, `.msi` or `.dll`, and no API shows the verdict (`docs/v0.5-design.md`, "A downloads list of Taser's own (#31)", "Probe 3").
 - [x] Build the downloads list in the overlay (#31): the flyout stays shown (`Handled` false) for program, installer, library and script types; the list joins a download's retries, and a closed tab's downloads show as not followed (`docs/v0.5-design.md`, "Status" of the downloads list).
 
-## 0.6 (0.6.0)
+## 0.6 (released as 0.6.0)
 
 ### Many tabs and several accounts stay in order
 
@@ -171,6 +171,21 @@ The unticked tasks below did not make 0.5.0 and stay open for a later release.
 - [x] A reader view, picture in picture and page screenshots.
 - [x] Bookmark folders, a search engine of your own, and saving passwords through WebView2 (off by default).
 - [ ] Go through `docs/v0.6-manual-checklist.md` on a Windows PC.
+
+## 0.7 (0.7.0)
+
+### Taser looks and works the way its user wants
+
+**Outcome:** users can move over from another browser, make Taser their own, and work with several pages at once.
+
+**Candidate work:**
+- [x] Bring bookmarks, history and extensions over from Chrome, Edge or Brave.
+- [x] Wallpapers, theme colors, corner shapes, a compact density and a new tab page of your own.
+- [x] A bookmarks bar, toolbar buttons and keyboard shortcuts that can be changed.
+- [x] Split view and workspaces.
+- [x] Taser identifies as itself to sites, not as Microsoft Edge.
+- [x] Give back the memory of long-asleep tabs, and free a page that stops responding.
+- [ ] Go through `docs/v0.7-manual-checklist.md` on a Windows PC.
 
 ## Later
 

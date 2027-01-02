@@ -23,7 +23,7 @@ Chrome extensions.
 
 </div>
 
-**Status:** early. Version 0.6.0 is the latest release; 0.3.0 was the first
+**Status:** early. Version 0.7.0 is the latest release; 0.3.0 was the first
 public one. Taser runs on Windows only, and `taser-setup.exe` is not
 code-signed, so Windows SmartScreen may warn before it runs.
 
@@ -40,7 +40,8 @@ code-signed, so Windows SmartScreen may warn before it runs.
 
 ### 🗂️ Tabs in order
 Vertical tabs in a column on the left, or along the top. Named, coloured tab
-groups fold away, and tabs left unused go to sleep.
+groups fold away, and tabs left unused go to sleep. Split view shows two tabs
+side by side, and workspaces keep sets of tabs apart.
 </td>
 <td width="33%" valign="top">
 
