@@ -65,8 +65,7 @@ mod imp {
         for i in 0..count {
             // SAFETY: as above; `i` is below the count.
             let info = unsafe { list.GetValueAtIndex(i)? }; log!("T let info   unsafe   list GetValueAtIndex i     ");
-            // Only a renderer has frames; the runtime crashes when asked for
-            // those of another process.
+            // Only a renderer has frames.
             let mut kind = COREWEBVIEW2_PROCESS_KIND::default();
             // SAFETY: as above.
             unsafe { info.ProcessInfo()?.Kind(&mut kind)? }; log!("T unsafe   info ProcessInfo    Kind  mut kind     ");
@@ -74,7 +73,10 @@ mod imp {
                 continue;
             }
             // SAFETY: as above.
-            let frames = unsafe { info.AssociatedFrameInfos()?.GetIterator()? }; log!("T let frames   unsafe   info AssociatedFrameInfos    GetIterator      ");
+            let list = unsafe { info.AssociatedFrameInfos()? };
+            // `list` is kept: the iterator reads from it and does not hold it.
+            // SAFETY: as above.
+            let frames = unsafe { list.GetIterator()? }; log!("T frames");
             let (mut here, mut pages) = (false, 0u32);
             let mut more = BOOL(0);
             // SAFETY: as above; the iterator is moved on only while it says
@@ -82,7 +84,7 @@ mod imp {
             unsafe {
                 frames.HasCurrent(&mut more)?; log!("T frames HasCurrent  mut more   ");
                 while more.as_bool() {
-                    let frame = frames.GetCurrent()?.cast::<ICoreWebView2FrameInfo2>()?;
+                    let f = frames.GetCurrent()?; log!("T current"); let frame = f.cast::<ICoreWebView2FrameInfo2>()?; log!("T cast");
                     let (mut id, mut kind) = (0u32, COREWEBVIEW2_FRAME_KIND::default());
                     frame.FrameId(&mut id)?; log!("T frame FrameId  mut id   ");
                     frame.FrameKind(&mut kind)?;
