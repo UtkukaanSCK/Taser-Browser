@@ -98,7 +98,7 @@ fn add_entries(
 }
 
 fn read_target(target: &ICoreWebView2ContextMenuTarget) -> windows::core::Result<Target> {
-    let (mut link, mut source, mut selection, mut editable) = (BOOL(0), BOOL(0), BOOL(0), BOOL(0));
+    let (mut link, mut selection, mut editable) = (BOOL(0), BOOL(0), BOOL(0));
     let mut kind = COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND::default();
     let text = |read: &dyn Fn(*mut PWSTR) -> windows::core::Result<()>| {
         let mut value = PWSTR::null();
@@ -110,27 +110,16 @@ fn read_target(target: &ICoreWebView2ContextMenuTarget) -> windows::core::Result
     // (module docs).
     unsafe {
         target.HasLinkUri(&mut link)?;
-        target.HasSourceUri(&mut source)?;
         target.HasSelection(&mut selection)?;
         target.IsEditable(&mut editable)?;
         target.Kind(&mut kind)?;
         if link.as_bool() {
             out.link = Some(text(&|v| target.LinkUri(v))?);
         }
-        #[cfg(feature = "selftest")]
-        page_menu_probe::asked_on(format!(
-            "link {} source {} ({:?}) selection {} editable {} kind {}",
-            link.as_bool(),
-            source.as_bool(),
-            text(&|v| target.SourceUri(v)),
-            selection.as_bool(),
-            editable.as_bool(),
-            kind.0
-        ));
-        // (A video or a sound has an address too.)
-        let media = [COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_AUDIO, COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_VIDEO];
-        if source.as_bool() && !media.contains(&kind) {
-            out.image = Some(text(&|v| target.SourceUri(v))?);
+        // `HasSourceUri` is not asked: WebView2 says no for an image whose
+        // address it then gives. (A video or a sound has an address too.)
+        if kind == COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_IMAGE {
+            out.image = text(&|v| target.SourceUri(v)).ok();
         }
         if selection.as_bool() && !editable.as_bool() {
             out.selection = Some(text(&|v| target.SelectionText(v))?);
@@ -195,7 +184,6 @@ pub mod page_menu_probe {
     use std::cell::RefCell;
 
     thread_local! {
-        static ASKED_ON: RefCell<String> = const { RefCell::new(String::new()) };
         static CHOOSE: RefCell<Option<String>> = const { RefCell::new(None) };
         /// The last menu's entries: name and label.
         static OFFERED: RefCell<Option<Vec<(String, String)>>> = const { RefCell::new(None) };
@@ -206,16 +194,6 @@ pub mod page_menu_probe {
     pub fn choose(label: Option<&str>) {
         CHOOSE.with(|c| *c.borrow_mut() = label.map(str::to_string));
         OFFERED.with(|o| *o.borrow_mut() = None);
-    }
-
-    pub(super) fn asked_on(target: String) {
-        ASKED_ON.with(|a| *a.borrow_mut() = target);
-    }
-
-    /// What WebView2 said the last menu was asked for on, for a failure's
-    /// detail.
-    pub fn last_target() -> String {
-        ASKED_ON.with(|a| a.borrow().clone())
     }
 
     /// The names and labels of the menu asked for since `choose`.
