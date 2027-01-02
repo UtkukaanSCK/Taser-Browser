@@ -66,6 +66,11 @@ version's section into its GitHub release.
 
 ### Changed
 
+- Sites now see Taser as Chromium and Taser, no longer as Microsoft Edge: the
+  user agent has no "Edg" token and the client hints name "Taser". Scripts in
+  shared and service workers still see Edge, and so can one that runs just as
+  a frame of another site starts ("What sites see" in
+  docs/privacy-and-security.md).
 - `taser.log` now says how each run ended, and when WebView2's browser
   process or a page's process exits or stops responding, with the reason and
   exit code, so that a crash can be told from a normal close. No address or

@@ -317,7 +317,7 @@ distributed.** A normal build has neither the fake nor that policy.
 #### Suites
 
 The steps are one script: most check what the step before did. They are cut
-into fifty-four suites, runs of consecutive steps that each start right after a step
+into fifty-five suites, runs of consecutive steps that each start right after a step
 that leaves one tab and a window of 1200x800, with no overlay open, except
 `policy`: step 211 leaves a second tab with the print preview up, and
 `policy`'s first step (212) closes it; `tab-search`: the full run arrives
@@ -325,7 +325,7 @@ from `settings` with a second tab and an overlay page up, and its first step
 (377) clears them; `language`: step 399 leaves two tabs and the list up,
 and its first step (400) closes them; `downloads`: step 416 leaves two
 tabs, and its first step (417) closes the second; and `windows`: its first step (422)
-clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves, and `bookmark-folders`' (877), `address-basics`' (901), `tab-actions`' (949), `full-page`'s (980), `passwords`' (994), `back-forward`'s (1004), `clear-range`'s (1015), `smooth-tabs`' (1023), `parallel-download`'s (1027), `browser-import`'s (1029), `newtab-look`'s (1040), `theme`'s (1052), `shortcuts`' (1063), `bookmarks-bar`'s (1076), `toolbar-buttons`' (1092), `wallpapers`' (1111), `customize`'s (1128), `bookmarks-drag`'s (1165), `webrtc`'s (1185), `split-view`'s (1190) and `empty-windows`' (1245) close any they find. `SUITES` in `src/selftest.rs` lists
+clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves, and `bookmark-folders`' (877), `address-basics`' (901), `tab-actions`' (949), `full-page`'s (980), `passwords`' (994), `back-forward`'s (1004), `clear-range`'s (1015), `smooth-tabs`' (1023), `parallel-download`'s (1027), `browser-import`'s (1029), `newtab-look`'s (1040), `theme`'s (1052), `shortcuts`' (1063), `bookmarks-bar`'s (1076), `toolbar-buttons`' (1092), `wallpapers`' (1111), `customize`'s (1128), `bookmarks-drag`'s (1165), `webrtc`'s (1185), `split-view`'s (1190), `identity`'s (1245) and `empty-windows`' (1252) close any they find. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -385,7 +385,8 @@ sum of the `checks`, which a unit test keeps.
 | `bookmarks-drag` | 1165-1184 | dragging on the bookmarks bar, with made-up bookmarks and drag events made in the strip (no real pointer): items and the page's icon draggable, the mark where an item lands, a reorder drawn and saved, a folder outlined and an item moved into it, a cancelled drag, a dropped link and the page's icon bookmarked, a `javascript:` link refused and the message line saying so, a drop elsewhere on the strip stopped, "Move left" from the item's menu with the keyboard staying on the item, the order in the file | 15 | not measured |
 | `webrtc` | 1185-1189 | the "Network address in calls (WebRTC)" setting, from one tab: standard at first, each choice clicked on the settings page held and saved in `settings.json`, the page drawn from it, and standard again. What a choice does to a page needs a restart and is not in it | 5 | not measured |
 | `split-view` | 1190-1244 | two tabs side by side: joined from the tab menu; both pages shown inside their outlines with the divider between them; a press in the other page (the message sent by script) making its tab active and the address field following; the shortcut to the other side; the divider moved by the command, a double click and the arrow keys; switching away and back; screenshots in dark and light, the active pane's outline thicker; the pair in the session file; a narrow window showing the active page alone; full screen; closing one half; a second window's pair closed with it and brought back with Ctrl+Shift+T; focus without a press changing nothing and the keyboard handed back (to the page, the address bar with what was half typed in it, an open quit question, an open menu), each take, made by the app on the page's view, shown to have raised a focus event and to have had a keyboard to take; `focus()` called by the pane's opener leaving the keyboard with the active page (WebView2 moves nothing for it); keys pressed in the other pane ignored; a pane that keeps taking the keyboard separated, and the tab not holding it when the opener calls `focus()` once it is out of sight; a window the other pane opens with a gesture and no press staying behind; the "Customize" panel opened beside a pair, which leaves the new tab page alone with the panel at its right and the keyboard staying in the panel when the other half's view is focused, both pages back when it closes | 46 | not measured |
-| `empty-windows` | 1245-1253 | windows a page opens empty (`window.open('')`), from one tab and the two servers of `popups`: refused without a click; with one, a blank tab linked to its opener and hardened like any tab, which the opener writes into and then sends to an address; its page posting back, closing itself and giving the screen back; one sent at once to an address with a tracking parameter showing the cleaned address, still linked; one that cannot be held opening no tab; a `file:` address opening no more than an empty tab; then the last tabs close | 16 | not measured |
+| `identity` | 1245-1251 | sites told Chromium and Taser, not Microsoft Edge, from one tab and a loopback page: its own request and its image's headers, what its script reads; a frame of another site (its own headers, those of the script and image its HTML names, what it reads a moment later) and a worker; a window the page opens at another site (its headers, its image's, what its first script, a later one and a frame in it read); the same page in a private window | 10 | not measured |
+| `empty-windows` | 1252-1260 | windows a page opens empty (`window.open('')`), from one tab and the two servers of `popups`: refused without a click; with one, a blank tab linked to its opener and hardened like any tab, which the opener writes into and then sends to an address; its page told the browser is Taser, posting back, closing itself and giving the screen back; one sent at once to an address with a tracking parameter showing the cleaned address, still linked; one that cannot be held opening no tab; a `file:` address opening no more than an empty tab; then the last tabs close | 17 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -450,10 +451,10 @@ and quits Taser.
 
 A new step goes in front of the finale, `FINAL_STEP` (it closes the last tab
 and ends a full run), so it joins the last suite, `empty-windows`: see the
-`xb-selftest` skill for what to update. `empty-windows` starts from one tab of the
-window (its first step closes what the suite before left) and ends with two
-tabs there, which the finale closes: a step added to it must leave one window
-with two tabs.
+`xb-selftest` skill for what to update. `empty-windows` starts from one tab of
+the window (its first step closes what the suite before left), and its last
+step before the finale opens the second tab the finale closes: a step added
+to it must leave one window with two tabs there.
 
 #### Test hosts
 
@@ -991,6 +992,7 @@ language is a table, a `Language` variant and its cases in
 | `src/native/content.rs` | content-tab hooks: URL, history, loading, the windows a page opens (held until the tab's webview is handed to the page, `NewWindowTicket`), close |
 | `src/native/favicon.rs` | tab favicons as checked, size-capped PNG `data:` URLs |
 | `src/native/devtools.rs` | one call of the DevTools protocol on a webview, its answer capped |
+| `src/native/identity.rs` | asks the engine what it is and tells web content Chromium and Taser: the user agent setting, the protocol's override (frames and dedicated workers included) and the client hint request headers |
 | `src/native/edit_menu.rs` | the right-click menu of Taser's own text boxes (Cut, Copy, Paste, Paste and go, Select all) in place of WebView2's |
 | `src/native/capture.rs` | a PNG of what a webview shows (`CapturePreview`), read with a size cap, and the local time |
 | `src/native/pixels.rs` | self-test build only: what a window really shows (`PrintWindow`, screen pixels) and the order and hit test of its child windows |
@@ -1055,6 +1057,7 @@ language is a table, a `Language` variant and its cases in
 | `src/i18n.rs`, `src/i18n/en.json`, `src/i18n/tr.json` | the text tables (one JSON file per language, English the default; Turkish complete too), the language in use, lookup with English as the fallback, the `{{key}}` page fill, the script of strings for the pages; "Interface text" above |
 | `src/store.rs` | versioned JSON files: atomic writes, `.bak`, corrupt-file recovery |
 | `src/session.rs` | what is saved (tabs, window place), when, and restoring it |
+| `src/identity.rs` | what web content is told the browser is: the engine's answer checked and renamed (pure) |
 | `src/instance.rs` | single instance: mutex, hand-over to the running window |
 | `src/toolbar.rs` | which of the toolbar's optional buttons show and in what order: the closed set of buttons, the settings page's commands, the lenient read of `settings.json`'s `toolbar` (pure) |
 | `src/top_rows.rs` | the heights of the rows along the top of a window, which the page and the popups are placed from |
