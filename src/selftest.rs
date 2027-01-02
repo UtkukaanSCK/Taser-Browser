@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1742;
+const EXPECTED_CHECKS: u32 = 1752;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1262;
+const FINAL_STEP: u32 = 1269;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -129,7 +129,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "bookmarks-drag", first: 1165, last: 1184, needs_overlay: true, checks: 15 },
     Suite { name: "webrtc", first: 1185, last: 1189, needs_overlay: false, checks: 5 },
     Suite { name: "split-view", first: 1190, last: 1244, needs_overlay: true, checks: 46 },
-    Suite { name: "workspaces", first: 1245, last: 1262, needs_overlay: true, checks: 19 },
+    Suite { name: "identity", first: 1245, last: 1251, needs_overlay: false, checks: 10 },
+    Suite { name: "workspaces", first: 1252, last: 1269, needs_overlay: true, checks: 19 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1612,24 +1613,31 @@ const DELAYS: &[u64] = &[
     500, // 1242 check one page and the panel; the hidden half's view (gate: the panel up)
     500, // 1243 check the panel has the keyboard; close it (gate: scripts answered)
     500, // 1244 check both pages; separate (gate: the panes drawn)
-    300, // 1245 two tabs (gate: idle)
-    300, // 1246 the strip without workspaces; the menu (gate: both loaded)
-    300, // 1247 its "Workspaces" (gate: the menu up)
-    300, // 1248 check the panel; "New workspace" (gate: the panel up)
-    500, // 1249 check the new one; name it (gate: the name field has the focus)
-    300, // 1250 Enter (gate: named)
-    500, // 1251 check the others' tabs are hidden; the shortcut (gate: the strip drawn)
-    500, // 1252 check they are back; the tab menu (gate: the strip drawn)
-    300, // 1253 "Move to workspace" (gate: the tab menu is up)
-    500, // 1254 check it moved; save and restore (gate: the strip drawn)
-    300, // 1255 the strip's button (gate: restored and loaded)
-    300, // 1256 check the rows; the second one (gate: the panel up)
-    500, // 1257 check its tab is shown; close it (gate: loaded)
-    500, // 1258 check a new one is there; the panel again (gate: the strip drawn)
-    300, // 1259 "Delete this workspace" (gate: the panel up)
-    300, // 1260 check nothing closed yet; "yes" (gate: the question is drawn)
-    500, // 1261 check only its tabs went; a second tab (gate: the strip drawn)
-    900, // 1262 close one tab; last tab close quits (gate: restored, two tabs)
+    900, // 1245 a loopback page (gate: scripts answered)
+    900, // 1246 what it and the server were told; a worker and a frame (gate: page and image)
+    900, // 1247 what those were told; the page opens a window (gate: they have said)
+    900, // 1248 what that was told; a private window (gate: its page and image)
+    900, // 1249 the same page in it (gate: its new tab page)
+    900, // 1250 what it is told there (gate: the page loaded)
+    900, // 1251 one window again, two tabs (gate: scripts answered)
+    300, // 1252 two tabs (gate: idle)
+    300, // 1253 the strip without workspaces; the menu (gate: both loaded)
+    300, // 1254 its "Workspaces" (gate: the menu up)
+    300, // 1255 check the panel; "New workspace" (gate: the panel up)
+    500, // 1256 check the new one; name it (gate: the name field has the focus)
+    300, // 1257 Enter (gate: named)
+    500, // 1258 check the others' tabs are hidden; the shortcut (gate: the strip drawn)
+    500, // 1259 check they are back; the tab menu (gate: the strip drawn)
+    300, // 1260 "Move to workspace" (gate: the tab menu is up)
+    500, // 1261 check it moved; save and restore (gate: the strip drawn)
+    300, // 1262 the strip's button (gate: restored and loaded)
+    300, // 1263 check the rows; the second one (gate: the panel up)
+    500, // 1264 check its tab is shown; close it (gate: loaded)
+    500, // 1265 check a new one is there; the panel again (gate: the strip drawn)
+    300, // 1266 "Delete this workspace" (gate: the panel up)
+    300, // 1267 check nothing closed yet; "yes" (gate: the question is drawn)
+    500, // 1268 check only its tabs went; a second tab (gate: the strip drawn)
+    900, // 1269 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4338,6 +4346,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| bookmarks_drag_gate(n))
                 .or_else(|| webrtc_gate(n))
                 .or_else(|| split_view_gate(n))
+                .or_else(|| identity_gate(n))
                 .or_else(|| workspaces_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
@@ -5951,7 +5960,7 @@ fn run(app: &mut App, n: u32) {
                 t.loading = true;
             }
             if let Some(v) = app.view(id) {
-                cdp(v, "Page.crash", "{}");
+                cdp_after_scripts(v, "Page.crash", "{}");
             }
         }
         67 => {
@@ -12431,7 +12440,8 @@ fn run(app: &mut App, n: u32) {
         1165..=1184 => bookmarks_drag_step(app, n),
         1185..=1189 => webrtc_step(app, n),
         1190..=1244 => split_view_step(app, n),
-        1245..=1261 => workspaces_step(app, n),
+        1245..=1251 => identity_step(app, n),
+        1252..=1268 => workspaces_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -13220,7 +13230,66 @@ fn privacy_hits() -> Vec<(String, bool)> {
     PRIVACY_HITS.lock().unwrap().clone()
 }
 
-/// A loopback page with an image, recording each request's headers.
+/// The address, then the `User-Agent` and `Sec-CH-UA` lines, lowercased, of
+/// each request for the loopback page, its image, the cross-site frame, the
+/// window it opens and what those two name.
+static PRIVACY_IDENTITY: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// What a page reads about the browser's name. Booleans only: a brand list's
+/// filler entry may hold the `;` that `field` splits on.
+const IDENTITY_JS: &str = "(() => { const b = navigator.userAgentData.brands.map((e) => e.brand); \
+  return [`edg=${/Edg/.test(navigator.userAgent)}`, `taser=${b.includes('Taser')}`, `chromium=${b.includes('Chromium')}`, \
+  `microsoft=${b.some((n) => n.startsWith('Microsoft'))}`].join(';'); })()";
+
+/// Whether one of `PRIVACY_IDENTITY`'s requests named Taser and not Edge.
+fn names_taser(sent: &str) -> bool {
+    sent.contains("user-agent: mozilla/5.0 (")
+        && sent.contains("\"taser\"")
+        && !sent.contains(" edg/")
+        && !sent.contains("microsoft")
+}
+
+/// The check of what `IDENTITY_JS` answered.
+fn check_identity(name: &str, r: &str) {
+    let ok = field(r, "edg") == "false"
+        && field(r, "taser") == "true"
+        && field(r, "chromium") == "true"
+        && field(r, "microsoft") == "false";
+    check(name, ok, r);
+}
+
+/// Starts a worker and a frame of another site (`localhost` beside
+/// `127.0.0.1`), each telling the page its brands a moment after it starts.
+const IDENTITY_TARGETS_JS: &str = "(() => { const said = window.xbid = {}; \
+  const judge = (n) => n.includes('Taser') && n.includes('Chromium') && !n.some((b) => b.startsWith('Microsoft')) ? 'taser' : n.join('|'); \
+  const site = `http://localhost:${location.port}`; \
+  addEventListener('message', (e) => { if (e.origin === site) said.frame = judge(e.data); }); \
+  new Worker('/id-worker.js').onmessage = (e) => { said.worker = judge(e.data); }; \
+  const f = document.createElement('iframe'); f.src = `${site}/id-frame`; document.body.append(f); })()";
+
+const IDENTITY_TARGETS_SAID_JS: &str = "`frame=${window.xbid?.frame};worker=${window.xbid?.worker}`";
+
+/// Its script and image are asked for before the override reaches the frame.
+const IDENTITY_FRAME: &str = "<!doctype html><script src=\"/id-frame-script\"></script><img src=\"/id-frame-image\">\
+  <script>setTimeout(() => parent.postMessage(navigator.userAgentData.brands.map((b) => b.brand), '*'), 300)</script>";
+
+const IDENTITY_WORKER: &str = "setTimeout(() => postMessage(navigator.userAgentData.brands.map((b) => b.brand)), 300)";
+
+/// The page of a window another site opens. Its first script keeps what it
+/// reads, as a sign-in page's would; a frame of the opener's site says what it
+/// was told.
+const IDENTITY_WINDOW: &str = "<!doctype html><title>Window</title><script>window.xbid = \
+  [navigator.userAgent, ...navigator.userAgentData.brands.map((b) => b.brand)].join('|')</script>\
+  <img src=\"/id-window-image\"><script>addEventListener('message', (e) => { window.xbframe = e.data.join('|'); }); \
+  const f = document.createElement('iframe'); f.src = `http://127.0.0.1:${location.port}/id-frame`; \
+  document.body.append(f)</script>";
+
+/// What its first script read, and what a script reads now.
+const IDENTITY_WINDOW_SAID_JS: &str =
+    "[window.xbid, navigator.userAgent, ...navigator.userAgentData.brands.map((b) => b.brand)].join('|')";
+
+/// A loopback page with an image, recording each request's headers; also the
+/// frame, the window and the worker script the identity checks start.
 fn serve_privacy_page() -> std::io::Result<u16> {
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
     let port = listener.local_addr()?.port();
@@ -13238,9 +13307,23 @@ fn serve_privacy_page() -> std::io::Result<u16> {
         let head = String::from_utf8_lossy(&buf).to_ascii_lowercase();
         let target = String::from_utf8_lossy(&buf).split(' ').nth(1).unwrap_or("").to_string();
         let gpc = head.lines().any(|l| l.trim() == "sec-gpc: 1");
+        if target.starts_with("/gpc") || target.starts_with("/id-frame") || target.starts_with("/id-window") {
+            let named: Vec<_> =
+                head.lines().filter(|l| l.starts_with("user-agent:") || l.starts_with("sec-ch-ua:")).collect();
+            PRIVACY_IDENTITY.lock().unwrap().push(format!("{target} {}", named.join(" ")));
+        }
         PRIVACY_HITS.lock().unwrap().push((target.clone(), gpc));
-        let (kind, body) = if target.starts_with("/gpc-img") {
+        let (kind, body) = if ["/gpc-img", "/id-frame-image", "/id-window-image"].iter().any(|t| target.starts_with(t))
+        {
             ("image/svg+xml", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>")
+        } else if target.starts_with("/id-frame-script") {
+            ("text/javascript", "0")
+        } else if target.starts_with("/id-frame") {
+            ("text/html", IDENTITY_FRAME)
+        } else if target.starts_with("/id-window") {
+            ("text/html", IDENTITY_WINDOW)
+        } else if target.starts_with("/id-worker.js") {
+            ("text/javascript", IDENTITY_WORKER)
         } else {
             ("text/html", "<!doctype html><title>Privacy</title><body>privacy<img src=\"/gpc-img\"></body>")
         };
@@ -13653,6 +13736,33 @@ fn cdp(v: &wry::WebView, method: &str, params: &str) {
             &HSTRING::from(params),
             &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(()))),
         );
+    }
+}
+
+/// `cdp`, sent once the scripts started before it have answered. A protocol
+/// call does not wait for them by itself: a `Page.crash` right after an `eval`
+/// can end the renderer before the script has run.
+fn cdp_after_scripts(v: &wry::WebView, method: &'static str, params: &'static str) {
+    use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, ExecuteScriptCompletedHandler};
+    use windows::core::HSTRING;
+    let wv = v.webview();
+    let target = wv.clone();
+    let send = ExecuteScriptCompletedHandler::create(Box::new(move |_, _| {
+        // SAFETY: a COM call on the UI thread, where WebView2 runs this handler,
+        // on a webview the handler holds a reference to; the strings live
+        // through the call.
+        unsafe {
+            target.CallDevToolsProtocolMethod(
+                &HSTRING::from(method),
+                &HSTRING::from(params),
+                &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(()))),
+            )
+        }
+    }));
+    // SAFETY: as above. When it fails nothing is sent, and the step that
+    // checks what the call did fails.
+    unsafe {
+        let _ = wv.ExecuteScript(&HSTRING::from("0"), &send);
     }
 }
 
@@ -28926,44 +29036,44 @@ fn workspaces_gate(n: u32) -> Option<Gate> {
     };
     let drawn = |app: fn(&App) -> bool, ok: fn(&str) -> bool| Gate::app(app).and(spaces_drawn(ok));
     Some(match n {
-        1245 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
-        1246 => Gate::app(|app| {
+        1252 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        1253 => Gate::app(|app| {
             let (a, b) = (recalled_tab("space-a"), recalled_tab("space-b"));
             tab_loaded(app, a, SPACE_A) && tab_loaded(app, b, SPACE_B) && answered()
         }),
-        1247 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
-        1248 => panel(|r| field(r, "up") == "true" && field(r, "focus") == "w-new"),
-        1249 => panel(|r| field(r, "focus") == "w-name" && field(r, "rows").contains('|')),
-        1250 => Gate::app(|app| space_name(app) == "Work" && answered()),
-        1251 => drawn(
+        1254 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
+        1255 => panel(|r| field(r, "up") == "true" && field(r, "focus") == "w-new"),
+        1256 => panel(|r| field(r, "focus") == "w-name" && field(r, "rows").contains('|')),
+        1257 => Gate::app(|app| space_name(app) == "Work" && answered()),
+        1258 => drawn(
             |app| overlay_closed(app) && idle(app) && answered(),
             |r| field(r, "name") == "Work" && field(r, "tabs") == "1",
         ),
-        1252 => drawn(
+        1259 => drawn(
             |app| app.win().tabs.active() == Some(recalled_tab("space-a")) && answered(),
             |r| field(r, "name") == "Workspace 1" && field(r, "tabs") == "2",
         ),
-        1253 => Gate::app(|app| tab_menu_up(app, "space-b") && answered()),
-        1254 => drawn(|app| overlay_closed(app) && answered(), |r| field(r, "tabs") == "1"),
-        1255 => drawn(
+        1260 => Gate::app(|app| tab_menu_up(app, "space-b") && answered()),
+        1261 => drawn(|app| overlay_closed(app) && answered(), |r| field(r, "tabs") == "1"),
+        1262 => drawn(
             |app| loaded(app, SPACE_A) && answered(),
             |r| field(r, "name") == "Workspace 1" && field(r, "tabs") == "1",
         ),
-        1256 => panel(|r| field(r, "focus").is_empty() && field(r, "rows").contains('|')),
-        1257 => drawn(
+        1263 => panel(|r| field(r, "focus").is_empty() && field(r, "rows").contains('|')),
+        1264 => drawn(
             |app| overlay_closed(app) && loaded(app, SPACE_B) && answered(),
             |r| field(r, "name") == "Work" && field(r, "tabs") == "1",
         ),
-        1258 => drawn(
+        1265 => drawn(
             |app| active_url(app) == crate::url::BLANK && idle(app) && answered(),
             |r| field(r, "name") == "Work" && field(r, "tabs") == "1",
         ),
-        1259 => panel(|r| field(r, "rows").contains("*Work:2 tabs")),
-        1260 => Gate::app(|app| overlay_shows(app, Mode::CloseAsk) && answered()).and(in_overlay(
+        1266 => panel(|r| field(r, "rows").contains("*Work:2 tabs")),
+        1267 => Gate::app(|app| overlay_shows(app, Mode::CloseAsk) && answered()).and(in_overlay(
             || CLOSE_ASK_JS.to_string(),
             |r| field(r, "shown") == "true" && field(r, "focus") == "ca-no",
         )),
-        1261 => drawn(
+        1268 => drawn(
             |app| overlay_closed(app) && !app.win().tabs.has_spaces() && idle(app) && answered(),
             |r| field(r, "name") == "none" && field(r, "tabs") == "1",
         ),
@@ -28976,7 +29086,7 @@ fn workspaces_step(app: &mut App, n: u32) {
     app.wins.select(WinId::FIRST);
     let (a, b) = (recalled_tab("space-a"), recalled_tab("space-b"));
     match n {
-        1245 => {
+        1252 => {
             crate::overlay::close(app);
             app.foreground = None;
             close_settings(app);
@@ -28988,7 +29098,7 @@ fn workspaces_step(app: &mut App, n: u32) {
             remember("space-a", a.map_or(-1, i64::from));
             remember("space-b", i64::from(b));
         }
-        1246 => {
+        1253 => {
             app.activate(a);
             // Gone if the page is ever loaded again.
             page_js(app, "window.__space = 1");
@@ -28998,15 +29108,15 @@ fn workspaces_step(app: &mut App, n: u32) {
             });
             ui_js(app, "document.getElementById('menu-btn').click()");
         }
-        1247 => overlay_click(app, "[data-item=workspaces]"),
-        1248 => {
+        1254 => overlay_click(app, "[data-item=workspaces]"),
+        1255 => {
             overlay_eval(app, "workspaces-panel-says-what-they-are-at-first", SPACES_PANEL_JS, |r| {
                 let good = field(&r, "rows").is_empty() && field(&r, "note") == "true";
                 check("workspaces-panel-says-what-they-are-at-first", good && field(&r, "delete") == "false", &r);
             });
             overlay_click(app, "#w-new");
         }
-        1249 => {
+        1256 => {
             let want = [vec![SPACE_A.to_owned(), SPACE_B.to_owned()], vec![crate::url::BLANK.to_owned()]];
             let list = space_list(app);
             let shown = space_name(app) == "Workspace 2" && app.win().tabs.len() == 1;
@@ -29025,12 +29135,12 @@ fn workspaces_step(app: &mut App, n: u32) {
                  n.dispatchEvent(new InputEvent('input', { bubbles: true })); })()",
             );
         }
-        1250 => overlay_js(
+        1257 => overlay_js(
             app,
             "document.getElementById('w-name').dispatchEvent(new KeyboardEvent('keydown', \
              { key: 'Enter', bubbles: true, cancelable: true }))",
         ),
-        1251 => {
+        1258 => {
             let hidden = |id: TabId| app.view(id).is_some_and(|v| !visible(v));
             let (one, two) = (hidden(a), hidden(b));
             check(
@@ -29040,7 +29150,7 @@ fn workspaces_step(app: &mut App, n: u32) {
             );
             app.handle(UserEvent::Shortcut(here(app), Shortcut::PrevSpace));
         }
-        1252 => {
+        1259 => {
             check(
                 "workspaces-the-shortcut-brings-the-others-tabs-back",
                 tab_order(app) == [a, b] && only_active_visible(app),
@@ -29051,14 +29161,14 @@ fn workspaces_step(app: &mut App, n: u32) {
             });
             tab_context_menu(app, b);
         }
-        1253 => {
+        1260 => {
             overlay_eval(app, "workspaces-the-tab-menu-offers-the-other", SPACES_MENU_JS, |r| {
                 let good = field(&r, "new") == "true" && field(&r, "to") == "Move to workspace: Work";
                 check("workspaces-the-tab-menu-offers-the-other", good, &r);
             });
             overlay_click(app, "#t-space-add button");
         }
-        1254 => {
+        1261 => {
             let list = space_list(app);
             let want = [vec![SPACE_A.to_owned()], vec![crate::url::BLANK.to_owned(), SPACE_B.to_owned()]];
             check(
@@ -29068,20 +29178,20 @@ fn workspaces_step(app: &mut App, n: u32) {
             );
             restore_saved_spaces(app);
         }
-        1255 => ui_js(app, "document.getElementById('spaces-btn').click()"),
-        1256 => {
+        1262 => ui_js(app, "document.getElementById('spaces-btn').click()"),
+        1263 => {
             overlay_eval(app, "workspaces-the-panel-lists-them", SPACES_PANEL_JS, |r| {
                 let good = field(&r, "rows") == "*Workspace 1:1 tab|Work:1 tab" && field(&r, "note") == "false";
                 check("workspaces-the-panel-lists-them", good, &r);
             });
             overlay_click(app, "#w-list button:nth-child(2)");
         }
-        1257 => {
+        1264 => {
             let good = app.win().tabs.active() == Some(b) && only_active_visible(app);
             check("workspaces-a-row-shows-its-tabs", good, app.win().tabs.to_json());
             app.handle(UserEvent::Shortcut(here(app), Shortcut::CloseTab));
         }
-        1258 => {
+        1265 => {
             check(
                 "workspaces-closing-the-last-tab-leaves-a-new-one",
                 !app.quit && app.win().tabs.len() == 1 && app.win().tabs.spaces().count() == 2,
@@ -29091,13 +29201,13 @@ fn workspaces_step(app: &mut App, n: u32) {
             app.add_tab(SPACE_B, crate::tabs::Placement::End);
             ui_js(app, "document.getElementById('spaces-btn').click()");
         }
-        1259 => overlay_click(app, "#w-delete"),
-        1260 => {
+        1266 => overlay_click(app, "#w-delete"),
+        1267 => {
             let all = app.win().tabs.total();
             check("workspaces-deleting-one-asks-first", all == 3, format!("{all} tabs, {:?}", space_list(app)));
             overlay_click(app, "#ca-yes");
         }
-        1261 => {
+        1268 => {
             check(
                 "workspaces-deleting-one-closes-its-tabs-only",
                 tab_order(app) == [a] && app.wins.len() == 1 && !app.quit,
@@ -29479,6 +29589,142 @@ fn webrtc_step(app: &mut App, n: u32) {
     }
 }
 
+// ---- What sites are told the browser is (suite `identity`) ----
+// src/identity.rs and src/native/identity.rs, against the privacy server.
+
+/// What the server has recorded (`PRIVACY_IDENTITY`).
+fn identity_sent() -> Vec<String> {
+    PRIVACY_IDENTITY.lock().unwrap().clone()
+}
+
+fn identity_url() -> String {
+    format!("http://127.0.0.1:{}/gpc", recall("identity-port"))
+}
+
+/// The gates of the identity suite.
+fn identity_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        // What the suite before left asked for has answered.
+        1245 => Gate::app(|_| answered()),
+        // The page has loaded and its image has been asked for.
+        1246 => Gate::app(|app| {
+            loaded(app, "http://127.0.0.1:") && identity_sent().iter().any(|h| h.starts_with("/gpc-img "))
+        }),
+        // The frame and the worker have said what they read, and what the
+        // frame names has been asked for.
+        1247 => Gate::app(|_| {
+            let sent = identity_sent();
+            ["/id-frame-script ", "/id-frame-image "].iter().all(|t| sent.iter().any(|h| h.starts_with(t)))
+        })
+        .and(in_page(
+            || IDENTITY_TARGETS_SAID_JS.to_string(),
+            |r| ["frame", "worker"].iter().all(|k| !matches!(field(r, k), "undefined" | "<missing>")),
+        )),
+        // The window's page has loaded and its image has been asked for.
+        1248 => Gate::app(|app| {
+            loaded(app, "http://localhost:") && identity_sent().iter().any(|h| h.starts_with("/id-window-image "))
+        })
+        .and(in_page(|| "String(window.xbframe)".to_string(), |r| r != "undefined")),
+        // The new tab page has been written into the private window's tab.
+        1249 => Gate::app(|app| private_ready(app) && answered()).and(Script {
+            view: private_page_view,
+            js: || PRIVATE_NEWTAB_JS.to_string(),
+            ok: |r| r.starts_with("shown;"),
+        }),
+        1250 => Gate::app(|app| private_window(app).is_some_and(|p| page_is_in(app, p, "/gpc", "Privacy"))),
+        1251 => Gate::app(|_| answered()),
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+fn identity_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    match n {
+        1245 => {
+            crate::overlay::close(app);
+            app.foreground = None;
+            close_settings(app);
+            close_extra_tabs(app);
+            remember("identity-port", i64::from(serve_privacy_page().unwrap_or(0)));
+            PRIVACY_IDENTITY.lock().unwrap().clear();
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(identity_url())));
+        }
+        1246 => {
+            let sent = identity_sent();
+            check(
+                "identity-headers-name-taser-not-edge",
+                sent.len() >= 2 && sent.iter().all(|h| names_taser(h)),
+                format!("{sent:?}"),
+            );
+            page_eval(app, "identity-seen-by-pages", IDENTITY_JS, |r| check_identity("identity-seen-by-pages", &r));
+            // Each is a DevTools target of its own, given the identity apart.
+            page_js(app, IDENTITY_TARGETS_JS);
+        }
+        1247 => {
+            page_eval(app, "identity-seen-by-a-cross-site-frame", IDENTITY_TARGETS_SAID_JS, |r| {
+                check("identity-seen-by-a-cross-site-frame", field(&r, "frame") == "taser", &r);
+            });
+            page_eval(app, "identity-seen-by-a-worker", IDENTITY_TARGETS_SAID_JS, |r| {
+                check("identity-seen-by-a-worker", field(&r, "worker") == "taser", &r);
+            });
+            let sent = identity_sent();
+            let asked = |target: &str| {
+                let of: Vec<_> = sent.iter().filter(|h| h.starts_with(target)).collect();
+                !of.is_empty() && of.iter().all(|h| names_taser(h))
+            };
+            check("identity-headers-of-a-cross-site-frame", asked("/id-frame "), format!("{sent:?}"));
+            check(
+                "identity-headers-of-what-a-cross-site-frame-names",
+                asked("/id-frame-script ") && asked("/id-frame-image "),
+                format!("{sent:?}"),
+            );
+            // A window at another site, as a "Sign in with" button opens one:
+            // WebView2 replaces what is in the webview it is given for it.
+            page_js(app, "window.open(`http://localhost:${location.port}/id-window`, 'xbid', 'width=500,height=600')");
+        }
+        1248 => {
+            let sent: Vec<_> = identity_sent().into_iter().filter(|h| h.starts_with("/id-window")).collect();
+            check(
+                "identity-headers-of-a-window-a-page-opens",
+                sent.len() >= 2 && sent.iter().all(|h| names_taser(h)),
+                format!("{sent:?}"),
+            );
+            page_eval(app, "identity-seen-by-a-window-a-page-opens", IDENTITY_WINDOW_SAID_JS, |r| {
+                // First and now: WebView2 took the override away after a moment.
+                let ok = r.matches("|Taser").count() == 2 && r.matches("|Chromium").count() == 2 && !r.contains("Edg");
+                check("identity-seen-by-a-window-a-page-opens", ok, &r);
+            });
+            page_eval(app, "identity-seen-by-a-frame-in-that-window", "window.xbframe", |r| {
+                let ok = r.contains("Taser") && r.contains("Chromium") && !r.contains("Edge");
+                check("identity-seen-by-a-frame-in-that-window", ok, &r);
+            });
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::PrivateWindow));
+        }
+        1249 => {
+            if let Some(private) = private_window(app) {
+                app.handle(UserEvent::Ui(private, UiCommand::Navigate(identity_url())));
+            }
+        }
+        1250 => {
+            let view = private_window(app).and_then(|p| view_in(app, p));
+            eval(view, "identity-seen-in-a-private-tab", IDENTITY_JS, |r| {
+                check_identity("identity-seen-in-a-private-tab", &r);
+            });
+        }
+        1251 => {
+            if let Some(private) = private_window(app) {
+                app.close_window(private);
+                app.wins.select(WinId::FIRST);
+            }
+            close_extra_tabs(app);
+            // The finale closes two tabs.
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -29679,7 +29925,7 @@ mod tests {
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
         let plan = plan_for(&parse_suites(Some("workspaces,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1245..=FINAL_STEP).collect();
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1252..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
