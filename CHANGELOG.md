@@ -3,7 +3,12 @@
 What each release of Taser changed. The release workflow copies a
 version's section into its GitHub release.
 
-## [Unreleased]
+## [0.7.0] - 2027-01-02
+
+Two tabs side by side, workspaces, wallpapers and theme colors, a bookmarks
+bar, toolbar buttons and keyboard shortcuts you choose yourself, and bringing
+things over from Chrome, Edge or Brave; long-asleep tabs give their memory
+back, and sites see Taser under its own name.
 
 ### Added
 
