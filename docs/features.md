@@ -243,7 +243,37 @@ follows Taser's light or dark appearance and its language, and has no Edge
 entries. Cut, Copy and Paste are the engine's own editing; Taser reads the
 clipboard only when you choose an entry that pastes. Right-clicking elsewhere
 in the strip, a panel or the settings does nothing new (a debug build shows
-WebView2's menu there). Web pages keep their own menu.
+WebView2's menu there). Web pages have another menu, below.
+
+## The menu of a web page
+
+A right click, the Menu key or Shift+F10 in a web page opens WebView2's own
+menu with these entries of Taser's in it, in Taser's language:
+
+| On | Entry | Opens |
+| --- | --- | --- |
+| a link | "Open link in new tab" | a tab behind the page |
+| | "Open link in split view" | a tab to the right of the page, which stays the active one; a pair the page was in comes apart. Not for a pinned tab |
+| | "Open link in new window" | a new window, private when the page's is. Not in a container |
+| | "Open link in new private window" | a new private window. Not in a private window, where the entry above does it |
+| an image | "Open image in new tab" | the image, in a tab behind the page |
+| selected text | "Search DuckDuckGo for “…”" (or the engine chosen in the settings) | the search, in a new tab in front |
+
+- The new tabs are in the page's container and its tab group, as those a page
+  opens are.
+- Links and images are offered only at a web address of at most 8 KB: not
+  `javascript:`, `data:` or `file:`. WebView2's "Open link in new window" is
+  taken out where Taser's entries stand in for it.
+- The search stands right after "Copy". The selection is searched for as one
+  line, exactly as it is: no keyword and no address is read in it. It is not
+  offered in a text box or for more than 2 KB of text; the entry shows the
+  first 32 characters. Nothing is sent before the entry is chosen.
+- With 20 windows open, no new one is made.
+
+Known limits, left as they are: the site is not told which page the link was
+on (no `Referer`), and the new page has no `window.opener`; WebView2's own
+entries keep their own language, whatever Taser is set to; there is no "Open link in
+container"; the reader view and an extension's popup have WebView2's menu only.
 
 ## Containers
 
@@ -293,8 +323,9 @@ reader reads the name with the tab.
   waiting for that, a container that was used cannot be deleted.
 - A saved tab whose container is gone is not restored: opening its address
   outside the container could sign you in there with another account.
-- The page's right-click menu has no "Open link in container", and sites are
-  not put into containers on their own.
+- The page's right-click menu has no "Open link in container" ("Open link in
+  new tab" stays in the page's), and sites are not put into containers on their
+  own.
 
 ## Split view
 
@@ -303,7 +334,9 @@ strip (or the tab column), neither pinned, both in the same group or in none,
 and a tab is in one pair at most. A window may have several pairs; the one the
 active tab is in is on screen.
 
-**Ways in.** "Open in split view" in a tab's context menu puts that tab to the
+**Ways in.** "Open link in split view" in a page's menu opens the link beside
+it (see "The menu of a web page").
+"Open in split view" in a tab's context menu puts that tab to the
 right of the active tab, which stays active; the chosen tab moves next to it
 and into its group, and leaves a pair it was in. It is not offered for the
 active tab itself, for a pinned tab, beside a pinned tab, or for the other
@@ -378,8 +411,7 @@ Pinning a half, or moving it to another window, separates them.
 - A private window has split view too; like its tabs, its pairs are not saved.
 
 Known limits, left as they are: two panes, side by side only; a tab cannot be
-dragged onto a page to split it; a link has no "open in split view", as the
-menu on a right click in a page is WebView2's own. About the keyboard:
+dragged onto a page to split it. About the keyboard:
 
 - It is handed back after the other pane has it, so what is typed in the
   instant between the two reaches that page, which can take it for your own

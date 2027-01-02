@@ -97,6 +97,8 @@ mod favicon;
 mod fullscreen;
 #[cfg(windows)]
 mod identity;
+#[cfg(windows)]
+mod page_menu;
 mod picture;
 #[cfg(all(windows, feature = "selftest"))]
 pub mod pixels;
@@ -122,6 +124,8 @@ pub use favicon::*;
 pub use fullscreen::*;
 #[cfg(windows)]
 pub use identity::*;
+#[cfg(windows)]
+pub use page_menu::*;
 pub use picture::*;
 pub use policy::*;
 pub use popup::*;

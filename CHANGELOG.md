@@ -20,6 +20,9 @@ version's section into its GitHub release.
   pair is separated. Two shortcuts, without keys until you choose them, open
   or separate a pair and go to its other side. While the "Customize" panel is
   open, the active tab is shown alone.
+- More on the right-click menu of a web page: open a link in a new tab behind
+  the page, in split view, in a new window or in a new private window, open an
+  image in a new tab, and search for the selected text with your search engine.
 - Keyboard shortcuts can be changed or turned off, in Settings under
   "Keyboard shortcuts". Tooltips and menus show the keys in use.
 - Choose the toolbar's buttons under Settings, "Appearance": show or hide Home,

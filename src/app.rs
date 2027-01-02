@@ -150,6 +150,9 @@ pub enum UserEvent {
     UpdateTimer,
     /// The check for a newer Taser has answered (see `update`).
     Update(crate::update::Event),
+    /// An entry of Taser's was chosen in the menu of this tab's page
+    /// (`page_menu`): what it does, and with which address.
+    PageMenu(TabId, crate::page_menu::Action, String),
     #[cfg(feature = "selftest")]
     Test(u32),
 }
@@ -195,6 +198,7 @@ fn route(event: &UserEvent) -> Route {
         | UserEvent::ViewFocused(tab)
         | UserEvent::ViewPressed(tab)
         | UserEvent::Policy(tab, _)
+        | UserEvent::PageMenu(tab, _, _)
         | UserEvent::OpenTab { opener: tab, .. } => Route::Tab(*tab),
         UserEvent::Extension(_) | UserEvent::Store(_) | UserEvent::StoreInstalled { .. } => Route::Store,
         UserEvent::OpenFromOtherInstance(_)
@@ -412,7 +416,7 @@ pub struct NewWindow {
     pub private: bool,
     /// An address for the window's first tab, instead of the start page: an
     /// address another program handed over when no normal window was left
-    /// to take it.
+    /// to take it, or a link opened in a new window (`page_menu`).
     pub url: Option<String>,
     /// Bring the window in front of other programs' once it is made: it was
     /// asked for by a start of Taser, which is what the user is looking at.
@@ -696,6 +700,7 @@ impl App {
             crate::privacy::forget(tab);
             native::forget_gpc(tab);
             page_tools::forget_tab(tab);
+            crate::page_menu::forget_tab(tab);
             crate::downloads::forget_tab(self, tab);
         }
         crate::downloads::forget_parked_of(self, id);
@@ -1219,6 +1224,11 @@ impl App {
                 if let Err(e) = native::attach_permission_watch(view, id, &self.proxy) {
                     log!("tab {id}: permission requests are not seen: {e}");
                 }
+                // Without it the page's menu is WebView2's alone.
+                let place = crate::page_menu::Place { tab: id, contained: container.is_some(), private };
+                if let Err(e) = native::attach_page_menu(view, place, &self.proxy) {
+                    log!("tab {id}: no entries of Taser's in the page's menu: {e}");
+                }
                 // A private tab that could not have autofill and password saving
                 // switched off is not made (it would offer to keep what it is
                 // shown); a normal tab still works, and the failure is logged.
@@ -1363,6 +1373,7 @@ impl App {
         crate::privacy::forget(id);
         native::forget_gpc(id);
         page_tools::forget_tab(id);
+        crate::page_menu::forget_tab(id);
         crate::reader::forget(self, id);
         let view = self.win().views.iter().position(|(v, _)| *v == id).map(|i| self.win_mut().views.remove(i).1);
         match view {
@@ -1643,6 +1654,8 @@ impl App {
     fn flush_window(&mut self) {
         if self.win().dirty {
             self.update_title();
+            let tabs = &self.win().tabs;
+            crate::page_menu::note_pins(tabs.ids().filter_map(|id| tabs.get(id)).map(|t| (t.id, t.pinned())));
             // Whatever the strip shows may be session state; identical
             // saves are skipped (see `store`).
             self.persist.changed();
@@ -1970,6 +1983,7 @@ impl App {
                 crate::ext_ui::on_changed(self);
             }
             UserEvent::Policy(tab, ev) => crate::policy::on_event(self, tab, ev),
+            UserEvent::PageMenu(tab, action, url) => crate::page_menu::on_choice(self, tab, action, url),
             UserEvent::ExtTimeout(op) => crate::ext_ui::on_command(self, crate::ext_ui::ExtCmd::Timeout(op)),
             UserEvent::OpenFromOtherInstance(url) => {
                 let blank = url.is_none();

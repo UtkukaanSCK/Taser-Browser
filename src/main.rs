@@ -45,6 +45,7 @@ mod newtab;
 mod newtab_look;
 mod newtab_picture;
 mod overlay;
+mod page_menu;
 mod page_tools;
 mod pip;
 mod policy;

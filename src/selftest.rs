@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1750;
+const EXPECTED_CHECKS: u32 = 1762;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1260;
+const FINAL_STEP: u32 = 1271;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -130,7 +130,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "webrtc", first: 1185, last: 1189, needs_overlay: false, checks: 5 },
     Suite { name: "split-view", first: 1190, last: 1244, needs_overlay: true, checks: 46 },
     Suite { name: "identity", first: 1245, last: 1251, needs_overlay: false, checks: 10 },
-    Suite { name: "empty-windows", first: 1252, last: 1260, needs_overlay: false, checks: 17 },
+    Suite { name: "empty-windows", first: 1252, last: 1259, needs_overlay: false, checks: 15 },
+    Suite { name: "page-menu", first: 1260, last: 1271, needs_overlay: false, checks: 14 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1628,7 +1629,18 @@ const DELAYS: &[u64] = &[
     300, // 1257 check the cleaned address; an empty window that cannot be held (gate: the cleaned page loaded)
     300, // 1258 check null and no tab; an address no page may open (gate: the page's `window.open` answered)
     300, // 1259 check it opened nothing, or an empty tab (gate: the page's `window.open` answered)
-    900, // 1260 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 1260 one tab, on a page of a test host (gate: one window, idle)
+    300, // 1261 a link, a text and an image in it; the link's menu (gate: the page loaded)
+    300, // 1262 check its entries; choose the new tab (gate: a menu asked for)
+    300, // 1263 check the tab behind; choose the split view (gate: the tab loaded)
+    300, // 1264 check the pair; select the text, choose the search (gate: the other half loaded)
+    300, // 1265 check the search in front; the image in a tab (gate: the search loaded)
+    300, // 1266 check it is behind; pin the page, the link's menu (gate: that tab there, idle)
+    300, // 1267 check no split view; choose the private window (gate: a menu asked for)
+    300, // 1268 check that window; choose the new window (gate: its page loaded)
+    300, // 1269 check that window; the menu of a link that is no web address (gate: its page loaded)
+    300, // 1270 check it has none of the entries (gate: a menu asked for)
+    900, // 1271 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4339,6 +4351,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| split_view_gate(n))
                 .or_else(|| identity_gate(n))
                 .or_else(|| empty_windows_gate(n))
+                .or_else(|| page_menu_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
@@ -12433,6 +12446,7 @@ fn run(app: &mut App, n: u32) {
         1190..=1244 => split_view_step(app, n),
         1245..=1251 => identity_step(app, n),
         1252..=1259 => empty_windows_step(app, n),
+        1260..=1270 => page_menu_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -29606,6 +29620,213 @@ fn empty_windows_step(app: &mut App, n: u32) {
     }
 }
 
+// ---- Taser's entries in a page's menu (suite `page-menu`) ----
+// `native::page_menu_probe` keeps every menu of a page closed: it records what
+// the menu holds and selects the entry a step asked for.
+
+const MENU_PAGE: &str = "https://example.com/?page-menu";
+const MENU_LINK: &str = "https://example.org/?from-the-menu";
+const MENU_IMAGE: &str = "https://example.org/pixel.png?from-the-menu";
+
+/// Puts a link, a text and an image in the page, and the keyboard on the link.
+const MENU_BODY_JS: &str = "document.body.innerHTML = '<p><a id=l href=\"https://example.org/?from-the-menu\">link</a></p>\
+    <p id=t>two  words</p><img id=i tabindex=0 width=80 height=80 \
+    src=\"https://example.org/pixel.png?from-the-menu\">'; document.getElementById('l').focus()";
+const MENU_ON_LINK_JS: &str = "getSelection().removeAllRanges(); document.getElementById('l').focus()";
+const MENU_ON_TEXT_JS: &str =
+    "document.activeElement.blur(); getSelection().selectAllChildren(document.getElementById('t'))";
+const MENU_ON_IMAGE_JS: &str = "getSelection().removeAllRanges(); document.getElementById('i').focus()";
+const MENU_ON_SCRIPT_LINK_JS: &str = "const l = document.getElementById('l'); l.href = 'javascript:void 0'; l.focus()";
+
+/// Runs `js` in the page, then opens its menu with Shift+F10, to choose the
+/// entry `key` in it (None: to look only), with the selected words in its
+/// label if it has a place for them.
+fn open_page_menu(app: &App, js: &str, key: Option<&'static str>) {
+    let label = key.map(|k| crate::i18n::tf(k, &[("text", "two words")]));
+    crate::native::page_menu_probe::choose(label.as_deref());
+    let Some(v) = page_view(app) else { return };
+    let _ = v.evaluate_script(js);
+    cdp_after_scripts(
+        v,
+        "Input.dispatchKeyEvent",
+        r#"{"type":"rawKeyDown","key":"F10","code":"F10","windowsVirtualKeyCode":121,"nativeVirtualKeyCode":121,"modifiers":8}"#,
+    );
+}
+
+/// The labels of the last menu's entries that are Taser's, in order.
+fn page_menu_labels() -> Vec<String> {
+    let offered = crate::native::page_menu_probe::offered().unwrap_or_default();
+    offered.into_iter().filter(|(name, label)| name == "custom" && !label.is_empty()).map(|(_, label)| label).collect()
+}
+
+/// The menu has just these entries of Taser's, in this order.
+fn page_menu_has(keys: &[&'static str]) -> bool {
+    page_menu_labels() == keys.iter().map(|k| crate::i18n::t(k)).collect::<Vec<_>>()
+}
+
+/// One more tab than the page's, and it has loaded `url`.
+fn page_menu_second(app: &App, url: &str) -> bool {
+    let ids = tab_order(app);
+    ids.len() == 2 && ids.get(1).is_some_and(|id| tab_loaded(app, *id, url))
+}
+
+/// A second window, its strip up and the link loaded in it.
+fn page_menu_window(app: &App) -> bool {
+    let new = newest_window(app);
+    let tab = app.wins.get(new).filter(|w| w.ui_ready).and_then(|w| w.tabs.get(w.tabs.active()?));
+    new != WinId::FIRST && tab.is_some_and(|t| t.url == MENU_LINK && !t.loading)
+}
+
+fn page_menu_gate(n: u32) -> Option<Gate> {
+    let asked = || Gate::app(|_| crate::native::page_menu_probe::offered().is_some());
+    Some(match n {
+        1260 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        1261 => Gate::app(|app| loaded(app, MENU_PAGE)),
+        1262 | 1267 | 1270 => asked(),
+        1263 => Gate::app(|app| page_menu_second(app, MENU_LINK)),
+        1264 => Gate::app(|app| page_menu_second(app, MENU_LINK) && app.win().panes.is_some()),
+        1265 => Gate::app(|app| tab_order(app).get(1).copied() == app.win().tabs.active() && idle(app)),
+        1266 => Gate::app(|app| page_menu_second(app, MENU_IMAGE)),
+        1268 | 1269 => Gate::app(page_menu_window),
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+fn page_menu_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    let first = tab_order(app).first().copied().unwrap_or_default();
+    let second = tab_order(app).get(1).copied();
+    let active = app.win().tabs.active();
+    let opened_from_first = second.and_then(|id| app.win().tabs.get(id)).is_some_and(|t| t.opener == Some(first));
+    match n {
+        1260 => {
+            app.foreground = None;
+            crate::overlay::close(app);
+            close_settings(app);
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(MENU_PAGE.into())));
+        }
+        1261 => open_page_menu(app, MENU_BODY_JS, None),
+        1262 => {
+            let offered = crate::native::page_menu_probe::offered().unwrap_or_default();
+            log(&format!("INFO the menu of a link: {offered:?}"));
+            check(
+                "page-menu-of-a-link-has-tasers-entries",
+                page_menu_has(&[
+                    "page-menu.link-tab",
+                    "page-menu.link-split",
+                    "page-menu.link-window",
+                    "page-menu.link-private",
+                ]),
+                format!("{offered:?}"),
+            );
+            check(
+                "page-menu-of-a-link-keeps-the-engines-but-its-new-window",
+                offered.iter().any(|(name, _)| name != "custom")
+                    && !offered.iter().any(|(name, _)| name == "openLinkInNewWindow"),
+                format!("{offered:?}"),
+            );
+            open_page_menu(app, MENU_ON_LINK_JS, Some("page-menu.link-tab"));
+        }
+        1263 => {
+            check(
+                "page-menu-opens-a-link-in-a-tab-behind",
+                active == Some(first) && opened_from_first && only_active_visible(app),
+                tab_summary(app),
+            );
+            close_extra_tabs(app);
+            open_page_menu(app, MENU_ON_LINK_JS, Some("page-menu.link-split"));
+        }
+        1264 => {
+            check(
+                "page-menu-opens-a-link-beside-the-page",
+                active == Some(first) && second.is_some() && app.win().tabs.partner(first) == second,
+                tab_summary(app),
+            );
+            close_extra_tabs(app);
+            let key = match crate::search::current().engine {
+                crate::settings::Engine::Google => "page-menu.search-google",
+                crate::settings::Engine::Bing => "page-menu.search-bing",
+                _ => "page-menu.search-duckduckgo",
+            };
+            open_page_menu(app, MENU_ON_TEXT_JS, Some(key));
+        }
+        1265 => {
+            let offered = crate::native::page_menu_probe::offered().unwrap_or_default();
+            let copy = offered.iter().position(|(name, _)| name == "copy");
+            check(
+                "page-menu-of-a-selection-has-the-search-after-copy",
+                copy.and_then(|at| offered.get(at + 1)).is_some_and(|(_, l)| l.contains("two words"))
+                    && page_menu_labels().len() == 1,
+                format!("{offered:?}"),
+            );
+            let want = crate::search::current().url("two words");
+            check(
+                "page-menu-searches-for-the-selection-in-front",
+                opened_from_first && active == second && active_url(app).starts_with(&want),
+                format!("{want}; {}", tab_summary(app)),
+            );
+            close_extra_tabs(app);
+            open_page_menu(app, MENU_ON_IMAGE_JS, Some("page-menu.image-tab"));
+        }
+        1266 => {
+            check(
+                "page-menu-opens-an-image-in-a-tab-behind",
+                active == Some(first) && opened_from_first && page_menu_has(&["page-menu.image-tab"]),
+                format!("{:?}; {}", page_menu_labels(), tab_summary(app)),
+            );
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Strip(crate::strip::StripCmd::TogglePin(first))));
+            open_page_menu(app, MENU_ON_LINK_JS, None);
+        }
+        1267 => {
+            check(
+                "page-menu-of-a-pinned-tab-has-no-split-view",
+                is_pinned(app, first)
+                    && page_menu_has(&["page-menu.link-tab", "page-menu.link-window", "page-menu.link-private"]),
+                format!("{:?}", page_menu_labels()),
+            );
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Strip(crate::strip::StripCmd::TogglePin(first))));
+            open_page_menu(app, MENU_ON_LINK_JS, Some("page-menu.link-private"));
+        }
+        1268 | 1269 => {
+            let new = newest_window(app);
+            let private = app.wins.get(new).map(|w| w.private);
+            let (name, want) = if n == 1268 {
+                ("page-menu-opens-a-link-in-a-private-window", true)
+            } else {
+                ("page-menu-opens-a-link-in-a-new-window", false)
+            };
+            check(
+                name,
+                app.wins.len() == 2
+                    && private == Some(want)
+                    && tab_count(app, new) == 1
+                    && tab_count(app, WinId::FIRST) == 1,
+                format!("{} windows, private {private:?}", app.wins.len()),
+            );
+            app.close_window(new);
+            app.wins.select(WinId::FIRST);
+            if n == 1268 {
+                open_page_menu(app, MENU_ON_LINK_JS, Some("page-menu.link-window"));
+            } else {
+                open_page_menu(app, MENU_ON_SCRIPT_LINK_JS, None);
+            }
+        }
+        1270 => {
+            check(
+                "page-menu-of-a-script-link-has-no-entry-of-tasers",
+                page_menu_labels().is_empty(),
+                format!("{:?}", crate::native::page_menu_probe::offered()),
+            );
+            // Two tabs for the finale.
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -29804,8 +30025,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("empty-windows,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1252..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("page-menu,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1260..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
