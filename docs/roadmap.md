@@ -50,7 +50,8 @@ This page lists plans, not features: what Taser does today is in
 ## Stage 5: speed, access and the release
 
 - [ ] Measure start-up, memory with many tabs and scrolling, then fix what the
-      measurements show.
+      measurements show. (Start-up and memory: measured,
+      [development.md](development.md#startup-timing).)
 - [ ] Go through the pages with a keyboard and a screen reader and fix what
       fails (#25).
 - [ ] Clear the self-test steps that fail now and then.

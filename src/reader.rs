@@ -338,7 +338,8 @@ pub fn on_page(app: &mut App, id: TabId, event: &PageEvent) {
         | PageEvent::BlankWritten
         | PageEvent::PermissionAsked
         | PageEvent::SleepRefused
-        | PageEvent::SleepCheck(_) => false,
+        | PageEvent::SleepCheck(_)
+        | PageEvent::ReleaseCheck(_) => false,
     };
     if leaves {
         close(app, id);
